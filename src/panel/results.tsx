@@ -253,6 +253,7 @@ export function ResultsView({ briefId }: { briefId?: string }) {
                   <div key={note.id}>
                     <NoteRow
                       note={note}
+                      said={note.status === (group === 'waiting' ? 'sent' : group)}
                       extra={
                         <>
                           {result?.summary && <span class="sub">AI: {result.summary}</span>}

@@ -33,7 +33,7 @@ export function ImportButton() {
   return (
     <>
       <label class="btn">
-        <Icon name="undo" />
+        <Icon name="open" />
         Import a project file
         <input
           type="file"

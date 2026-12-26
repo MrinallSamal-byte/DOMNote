@@ -290,7 +290,7 @@ input[type="search"]:focus {
   cursor: pointer;
 }
 .choice button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--picked);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
   font-weight: 600;
 }
@@ -342,7 +342,7 @@ input[type="checkbox"] {
   gap: 2px;
 }
 .row.even > * {
-  flex: 1 1 170px;
+  flex: 1 1 200px;
 }
 .spread {
   justify-content: space-between;
@@ -837,4 +837,8 @@ ul.plain li + li {
   .btn.main {
     border: 1px solid;
   }
+}
+.lines {
+  display: grid;
+  gap: 4px;
 }

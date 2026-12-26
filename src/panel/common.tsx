@@ -115,7 +115,9 @@ export function Picture({ id, alt }: { id: string | undefined; alt: string }) {
   );
 }
 
-export function NoteRow({ note, extra }: { note: Note; extra?: ComponentChildren }) {
+/** `said` is for a list whose heading already tells how the note stands. */
+export function NoteRow(props: { note: Note; extra?: ComponentChildren; said?: boolean }) {
+  const { note, extra, said } = props;
   return (
     <button type="button" class="note" onClick={() => show({ name: 'note', id: note.id })}>
       <Tab note={note} />
@@ -124,7 +126,7 @@ export function NoteRow({ note, extra }: { note: Note; extra?: ComponentChildren
         <span class="sub one">{aboutText(note)}</span>
         {extra}
         {/* "Open" is how every note starts, so it says nothing. */}
-        {note.status !== 'open' && <Badge note={note} />}
+        {note.status !== 'open' && !said && <Badge note={note} />}
         {note.attach === 'lost' && <span class="sub">Not found on the page now</span>}
         {note.attach === 'maybe' && <span class="sub">Check its place on the page</span>}
       </span>

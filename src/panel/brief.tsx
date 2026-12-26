@@ -227,7 +227,7 @@ export function BriefView({ only }: { only?: string }) {
         </>
       ) : (
         <>
-          <div>
+          <div class="lines">
             <h2>Make brief</h2>
             <p class="muted">
               One text with everything the AI needs: your words, where each part is in the code or

@@ -69,13 +69,15 @@ export function TryPanel(props: TryProps) {
       ))}
       {COLOURS.map(([property, name]) => {
         const value = chosen(property) ?? current[property];
+        const solid = /^#[0-9a-f]{6}$/i.test(value);
         return (
           <label key={property}>
             <span>{name}</span>
             <input
               type="color"
-              class={chosen(property) ? 'changed' : ''}
-              value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'}
+              class={`${chosen(property) ? 'changed' : ''} ${solid ? '' : 'none'}`}
+              title={solid ? value : 'None, or see-through'}
+              value={solid ? value : '#ffffff'}
               onInput={(e) => props.setValue(property, e.currentTarget.value)}
             />
           </label>

@@ -548,7 +548,7 @@ textarea:focus {
   background: color-mix(in srgb, var(--paper) 55%, transparent);
 }
 .choice button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--picked);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
   font-weight: 600;
 }
@@ -639,7 +639,7 @@ textarea:focus {
 .try {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
+  gap: 6px 10px;
   margin: 8px 0 0;
   padding: 10px;
   border: 0;
@@ -655,6 +655,7 @@ textarea:focus {
   min-width: 0;
   color: var(--lead);
   font-size: 12px;
+  white-space: nowrap;
 }
 .try .wide {
   grid-column: 1 / -1;
@@ -671,7 +672,7 @@ textarea:focus {
   background: var(--blue-wash);
 }
 .try input[type="number"] {
-  width: 62px;
+  width: 58px;
   padding: 0 4px;
   font-variant-numeric: tabular-nums;
 }
@@ -681,8 +682,17 @@ textarea:focus {
   padding: 0 7px;
 }
 .try input[type="color"] {
-  width: 62px;
+  width: 58px;
   padding: 2px;
+}
+.try input.none::-webkit-color-swatch {
+  /* No colour at all must not look like white. */
+  background: linear-gradient(
+    to top right,
+    var(--paper) 46%,
+    var(--red-solid) 46% 54%,
+    var(--paper) 54%
+  ) !important;
 }
 .try .foot {
   display: flex;
