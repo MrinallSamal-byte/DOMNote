@@ -99,14 +99,17 @@ flowchart LR
 ### Folders
 
 ```text
-entrypoints/        background.ts, overlay.content.ts, page-probe.ts, sidepanel/
+entrypoints/        background.ts, overlay.ts, page-probe.ts, sidepanel/, sample/
 src/core/           schema.ts status.ts brief.ts result.ts anchor-score.ts source-frames.ts clean.ts project.ts
-src/page/           picker.ts notebox.tsx pins.tsx fingerprint.ts mask.ts attach.ts source-lookup.ts text-edit.ts
+src/background/     start.ts (Chrome wiring), handlers.ts, compose.ts
+src/page/           overlay.tsx picker.ts notebox.tsx pins.tsx fingerprint.ts mask.ts attach.ts source-lookup.ts probe.ts text-edit.ts
 src/panel/          views and components
 src/store/          db.ts (IndexedDB through idb), change events
 fixtures/           html/, vite-react/, next-app/, hostile/
 tests/unit  tests/page  tests/ext
 ```
+
+`overlay.ts` and `page-probe.ts` are unlisted scripts that the background injects, not content scripts. A content script declared for runtime use would have added its match patterns to the manifest's hosts.
 
 ### Main flow
 
@@ -144,6 +147,7 @@ type Project = {
   id: string; key: string;            // key such as "7F3K"
   name: string;
   origins: string[];                  // ["http://localhost:3000", "https://shop.example"]
+  devOrigins: string[];               // addresses the user marked as development sites
   nextNumber: number;                 // only ever goes up
   nextBrief: number;
   extraMasks: string[];               // CSS selectors the user wants hidden
@@ -163,6 +167,8 @@ type Note = {
   area?: Rect;                                        // page coordinates
   errors: string[];                                   // Fix notes only, up to 5
   imageId?: string;                                   // "before"
+  imageError?: string;                                // why there is no picture
+  attach?: "attached" | "maybe" | "lost";             // what the last visit to the page found
   nowImageId?: string;                                // latest, taken during review
   status: Status;
   history: HistoryEntry[];                            // briefs, results, follow-ups
@@ -179,6 +185,8 @@ type Place = {
   styles: Record<string, string>;
   rect: Rect; index: number; similar: number;         // 2 of 3
   source: Source;
+  quote?: { text: string; before: string; after: string };   // selected words
+  isParent?: boolean;                                 // in an area note, the shared parent
 };
 
 type Source = {
@@ -224,6 +232,8 @@ stateDiagram-v2
   missed --> reopened: one click for all
   accepted --> reopened
   reopened --> sent: follow-up brief
+  sent --> reopened: edited after it went out
+  sent --> sent: handed over again
 ```
 
 "Done" is the agent's claim. Only the user makes a note "accepted". Editing a sent note asks first, and then reopens it.
@@ -231,7 +241,8 @@ stateDiagram-v2
 ### Projects and pages
 
 - The first note on a new address makes a project, named after the page title or host. The user can add the address to an existing project instead.
-- `routeKey` is the path plus the hash when it starts with `#/` or `#!`. Query strings are ignored. Trailing slashes are removed.
+- `routeKey` is the path plus the hash when it starts with `#/` or `#!`. Query strings are ignored. Trailing slashes are removed. A note shows on its route at every address of its project.
+- Moving one project's notes into another gives them new numbers. Its old briefs do not move, since their text names the old numbers.
 - Notes with target `site` show on every page of the project.
 
 ## Screens and flow
@@ -243,6 +254,7 @@ stateDiagram-v2
 - **Choosing the right box:** arrow up selects the parent, arrow down goes back. This solves most mis-clicks.
 - **Note box:** kind (Change, Fix, Ask), the remark, and Save. Two rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
 - **Pins:** the note number, coloured and shaped by status, so colour is never the only signal.
+- **Without a mouse:** `Alt+Shift+D` does what the icon does. Arrow keys move the highlight (up to the parent, down to a child, left and right to neighbours) and `Enter` picks.
 - While picking, page clicks are blocked. **Done**, or holding `Alt`, lets the page work normally, to open menus for example.
 
 ### Side panel
@@ -266,13 +278,17 @@ Look: system font, light and dark, one accent colour, 14 px base, 32 px minimum 
 - **Attributes kept:** `id`, `class`, `name`, `type`, `role`, `alt`, `title`, `placeholder`, `href`, `src`, `for`, `aria-*`, `data-testid`, `data-test`, `data-cy`. In `href` and `src`, keep the path and only the names of query keys. Never keep `value`.
 - **Text:** up to 200 characters, with 40 before and after.
 - **Styles:** `display`, `position`, `font-family`, `font-size`, `font-weight`, `line-height`, `color`, `background-color`, `padding`, `margin`, `gap`, `border`, `border-radius`, `width`, `height`. Leave out initial values.
-- **Similar elements:** same source line where known. Otherwise the same tag, same stable classes and same parent shape. Count at most 200.
+- **Similar elements:** the same tag, same stable classes and same parent shape, counted at the pick. Count at most 200. (An earlier plan counted by source line, but the line is only known after saving, and the note box needs the count at once.)
 - **Errors:** on local sites, the page script records uncaught errors, unhandled rejections and `console.error` text while DOMNote is active: the last 20 in memory, 300 characters each. Fix notes take the last 5 and show them for removal.
 - **Screenshot:** the overlay reports the rectangle and all rectangles to hide, then hides its own UI and waits two frames. The background captures, crops to the element plus 80 px, covers the hidden parts, draws an outline and saves WebP at quality 0.85, at most 1,280 px wide. Captures go through a queue of at most 2 a second. If one fails, the note is saved without a picture and says why.
 
+Text is edited in a box laid over the element with the same type and colours. The page itself is not changed, so a React page cannot be upset by it.
+
+Inside same-origin frames, as inside open shadow roots, the selector's parts are joined with ` >>> `.
+
 ## Finding the source
 
-Tested on Next.js 16.5.3 and Vite 8.4.6, see [RESEARCH.md](RESEARCH.md#what-was-tested). The lookup runs after the note is saved and never blocks it. Time limit: 3 seconds.
+Tested on Next.js 16.5.3 and Vite 8.4.6, see [RESEARCH.md](RESEARCH.md#what-was-tested). The lookup runs after the note is saved and never blocks it. Time limit: 3 seconds for the whole lookup.
 
 **When:** only on `localhost`, `*.localhost`, `127.0.0.1` and `[::1]`, or an address that the user marks as a development site. Elsewhere, no extra request is ever made.
 
@@ -307,6 +323,8 @@ The Next.js address is internal and undocumented, so treat any failure as "no ex
 - The first project frame of the element itself is `rendered`. If its only frames are in a library, as with `next/link`, leave `rendered` empty. Later project frames are `usedAt`, at most 4.
 - Cache scripts and maps per page load. Limits: 20 MB a map, 30 fetches a note.
 
+**Component path:** the chain of owners, that is, who wrote each tag. A wrapper that an element was only passed into, such as a `Card` around a `BuyButton` that the page wrote, is not in it.
+
 **Level:** `exact` with a file and line, `component` with names only, else `clues`. Clues are always collected, since code moves after a note is taken.
 
 **Clues:** each has `unique: true` when it occurs once on the page. Best first: exact text of 3 to 80 characters, `id`, test ID, `aria-label`, `placeholder`, `alt`, image file name, link path, unusual class names, heading above it, page path.
@@ -333,7 +351,7 @@ Signals that the note never had are left out, and the rest is scaled back to 100
 
 3. **Decide.** Best at least 70 and 10 ahead of the second: **attached**. Best at least 45: **maybe**, a dashed pin with "Is this still the right place?". Otherwise **not on this page**.
 
-A wrong pin is worse than a missing one, so ties are never "attached". An unattached note keeps its remark, picture and clues, still goes into the brief, and can be re-pinned by hand. When a text edit was applied, the new text counts as a match too.
+A wrong pin is worse than a missing one, so ties are never "attached". Nor is an element with nothing to tell it apart from its look-alikes (no matching `id` or test ID, and text that was not unique) once the number of look-alikes or the words around it have changed: a deleted element's twin would otherwise take its place and look certain. An unattached note keeps its remark, picture and clues, still goes into the brief, and can be re-pinned by hand. When a text edit was applied, the new text counts as a match too.
 
 Watch route changes with the Navigation API, and compare the address on each mutation batch as a fallback.
 
@@ -348,6 +366,7 @@ All messages are objects with a `type`, checked with Zod on arrival. The backgro
 | `note/patch` | overlay → background | ID and source, or attach state |
 | `shot/request` | overlay → background | note ID, rectangle, rectangles to hide, screen ratio, "before" or "now" |
 | `notes/changed` | anyone → all, by BroadcastChannel inside the extension | project ID |
+| `overlay/box` | overlay → background | the note box that is open, so the side panel can offer the same one |
 | `page/goto` | panel → background | note ID: open or reuse the tab, scroll, flash |
 | `probe/ask`, `probe/answer` | overlay ↔ page script, by DOM event | a random name per injection. The answer is untrusted: at most 40 frames, 2,000 characters each |
 

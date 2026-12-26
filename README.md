@@ -4,7 +4,7 @@
 
 DOMNote is a browser extension for people who build websites with AI. You walk through your site, click the parts you want changed and type a short remark on each. The notes collect across pages and across days. When you are ready, DOMNote turns all of them into one numbered **brief** that you paste into any AI agent that already has your website's code. The brief tells the agent which file and line each note is about, and makes it answer for every number, so nothing is quietly skipped.
 
-> **Status: design finished, not built yet.** This repository holds the design and the build plan. No code exists so far.
+> **Status: version 0.1.0.** Load it unpacked as the [user guide](docs/USER_GUIDE.md) shows. It is not in the Chrome Web Store. What has been tested, and where, is in the [build plan](docs/BUILD_PLAN.md#progress).
 
 ## How it works
 
@@ -26,10 +26,23 @@ DOMNote is a browser extension for people who build websites with AI. You walk t
 
 You can still take notes and export them. DOMNote cannot change such a site, and neither can an AI. Only someone who has the source code can act on the brief.
 
+## Work on it
+
+```bash
+npm run dev         # build and watch
+npm run check       # types, lint, unit tests, build
+npm run test:page   # overlay and side panel on fixture pages
+npm run test:ext    # the real extension, needs Playwright's full Chromium
+npm run fixtures    # the sample sites on their own
+npm run zip         # package
+```
+
 ## Documents
 
 | Document | What it holds |
 |---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Install it and use it |
+| [docs/TRIAL.md](docs/TRIAL.md) | A real agent given a brief of 12 notes |
 | [docs/DESIGN.md](docs/DESIGN.md) | Product decisions, architecture, data model, screens, edge cases, privacy and security |
 | [docs/BRIEF_FORMAT.md](docs/BRIEF_FORMAT.md) | The exact format of the brief and of the agent's reply |
 | [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) | Ordered milestones with acceptance checks and tests |
