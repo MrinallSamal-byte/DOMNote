@@ -3,25 +3,82 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sample page</title>
+    <title>Sample page | DOMNote</title>
+    <link rel="icon" href="/icon/32.png" />
     <style>
-      body { font-family: system-ui, sans-serif; margin: 0; padding: 32px; color: #111827; background: #ffffff; line-height: 1.5; }
-      .cards { display: flex; gap: 16px; flex-wrap: wrap; }
-      .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 16px; width: 200px; }
-      button.buy { padding: 4px 12px; border-radius: 6px; border: 1px solid #4f46e5; background: #4f46e5; color: #ffffff; }
+      * { box-sizing: border-box; margin: 0; }
+      body { font: 16px/1.55 Georgia, "Times New Roman", serif; color: #23312a; background: #f7f4ea; }
+      .guide { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #1a1c1e; color: #eceeed; padding: 12px 24px; }
+      .guide div { max-width: 1000px; margin: auto; }
+      .guide b { color: #fff; }
+      kbd { font: 600 12px/1 system-ui, sans-serif; padding: 3px 6px; border: 1px solid #6b7276; border-radius: 4px; background: #2a2d2f; }
+      .shop { max-width: 1000px; margin: auto; padding: 0 24px 140px; }
+      .nav { display: flex; gap: 24px; align-items: baseline; padding: 20px 0; font: 15px/1.4 system-ui, sans-serif; }
+      .nav strong { font: 700 21px/1 Georgia, serif; margin-right: auto; }
+      a { color: inherit; }
+      .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; background: #dfe8d2; border-radius: 4px; padding: 48px 48px 0; overflow: hidden; }
+      .hero h1 { font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; }
+      .hero p { margin: 16px 0 20px; max-width: 34ch; }
+      .hero > div { padding-bottom: 48px; }
+      /* Wrong on purpose: far too small to press with a thumb. */
+      .start { font: 600 11px/1 system-ui, sans-serif; padding: 5px 8px; color: #fff; background: #2f5d43; border: 0; border-radius: 3px; }
+      svg { display: block; width: 100%; }
+      h2.over { margin: 48px 0 18px; font-size: 28px; }
+      .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: start; }
+      .card { background: #fff; border: 1px solid #e0dccb; border-radius: 4px; padding: 20px; }
+      /* Wrong on purpose: the middle card hangs lower than its neighbours. */
+      .card:nth-child(2) { margin-top: 14px; }
+      .card h2 { font-size: 22px; }
+      .card .price { font: 600 15px/1.4 system-ui, sans-serif; margin: 2px 0 10px; }
+      .card p { margin-bottom: 16px; }
+      .buy { font: 600 15px/1 system-ui, sans-serif; padding: 11px 18px; color: #fff; background: #2f5d43; border: 0; border-radius: 3px; cursor: pointer; }
+      /* Wrong on purpose: too pale to read. */
+      .foot { margin-top: 40px; font: 14px/1.5 system-ui, sans-serif; color: #c9c5b4; }
+      @media (max-width: 760px) { .hero, .cards { grid-template-columns: 1fr; } .hero { padding: 28px 24px 0; } .hero > div { padding-bottom: 16px; } }
     </style>
   </head>
   <body>
-    <main>
-      <h1>A small shop to practise on</h1>
-      <p>Hold Alt+Shift (Option+Shift on a Mac), click a part of this page and write what you would change. Let go and the page works as usual.</p>
-      <div class="cards">
-        <article class="card"><h2>Basic</h2><p>One seat.</p><button class="buy" type="button">Buy</button></article>
-        <article class="card"><h2>Pro</h2><p>Five seats.</p><button class="buy" type="button">Buy</button></article>
-        <article class="card"><h2>Team</h2><p>Twenty seats.</p><button class="buy" type="button">Buy</button></article>
+    <div class="guide">
+      <div>
+        <b>Practise here.</b> This made-up shop has four mistakes in it. Hold <span id="keys"><kbd>Alt</kbd> <kbd>Shift</kbd></span>,
+        click one and say what should change. Let go, and the page works as usual.
       </div>
-      <p><a href="#help">Read the help</a></p>
-    </main>
+    </div>
+    <div class="shop">
+      <nav class="nav"><strong>Fern Lane</strong><a href="#plants">Plants</a><a href="#boxes">Boxes</a><a href="#help">Help</a></nav>
+      <main>
+        <section class="hero">
+          <div>
+            <h1>House plants that forgive you</h1>
+            <p>Hardy greens for dark corners and busy weeks. Free delivrey in the whole town.</p>
+            <button class="start" type="button">Find my plant</button>
+          </div>
+          <svg viewBox="0 0 400 300" role="img" aria-label="Three plants in pots">
+            <path d="M0 268h400v32H0z" fill="#c3d2b0" />
+            <g fill="#2f5d43">
+              <path d="M112 196c-8-54-40-84-72-92 4 44 28 82 72 92z" />
+              <path d="M116 196c-6-66 6-110 34-140 20 46 10 104-34 140z" />
+              <path d="M118 196c20-36 44-50 72-50-8 32-34 52-72 50z" />
+            </g>
+            <path d="M82 192h70l-8 78H90z" fill="#c2693d" /><path d="M78 188h78v16H78z" fill="#d17a4c" />
+            <g fill="#4d8058">
+              <path d="M242 128c-30-10-46-34-46-62 30 4 48 28 46 62z" /><path d="M246 128c-6-36 6-68 32-86 14 36 2 70-32 86z" />
+              <path d="M248 130c20-26 46-34 72-26-14 24-40 34-72 26z" /><path d="M243 120h7v90h-7z" />
+            </g>
+            <path d="M206 202h82v68h-82z" fill="#e9e2cc" /><path d="M206 222h82v10h-82z" fill="#2f5d43" />
+            <g fill="#6d9c62"><circle cx="338" cy="222" r="22" /><circle cx="360" cy="206" r="16" /><circle cx="320" cy="206" r="14" /></g>
+            <path d="M314 236h50l-6 34h-38z" fill="#8a4a2b" />
+          </svg>
+        </section>
+        <h2 class="over" id="boxes">A box of green, every month</h2>
+        <div class="cards">
+          <article class="card"><h2>Basic</h2><div class="price">$12 a month</div><p>One small plant and a card on how to keep it.</p><button class="buy" type="button">Buy</button></article>
+          <article class="card"><h2>Pro</h2><div class="price">$29 a month</div><p>Three plants, new soil and a pot that fits.</p><button class="buy" type="button">Buy</button></article>
+          <article class="card"><h2>Team</h2><div class="price">$75 a month</div><p>Ten plants for the office, looked after by us.</p><button class="buy" type="button">Buy</button></article>
+        </div>
+        <p class="foot" id="help">Questions? We answer every message within a day.</p>
+      </main>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

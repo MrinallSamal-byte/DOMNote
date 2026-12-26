@@ -42,7 +42,11 @@ test('the highlight follows the mouse for as long as the keys are held', async (
     await expect
       .poll(async () => {
         const at = await outline(page).boundingBox();
-        return !!at && x >= at.x && x <= at.x + at.width && y >= at.y && y <= at.y + at.height;
+        if (!at) return 'no highlight';
+        // Boxes end between pixels, and the mouse is on whole ones.
+        const inside =
+          x >= at.x - 1 && x <= at.x + at.width + 1 && y >= at.y - 1 && y <= at.y + at.height + 1;
+        return inside || `the mouse is at ${x}, ${y} and the highlight at ${JSON.stringify(at)}`;
       })
       .toBe(true);
   }
@@ -199,7 +203,7 @@ test('a clock ticking inside a section does not cost it its picture', async ({ f
     }, 30);
   });
   await hold(page);
-  await page.mouse.click(300, 385);
+  await page.locator('.lead').click({ position: { x: 10, y: 8 } });
   await letGo(page);
   await fake.write('Bolder.');
   expect((await fake.picture(1)).imageError).toBeUndefined();

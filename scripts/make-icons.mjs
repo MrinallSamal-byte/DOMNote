@@ -1,27 +1,38 @@
-// Draws the icon (a note pin on a rounded square) into public/icon: node scripts/make-icons.mjs
+// Draws the icon into public/icon: node scripts/make-icons.mjs
+// Two number tabs, one red and one blue, as in src/ui/logo.tsx and on the pins.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
-const ACCENT = [79, 70, 229];
+const RED = [226, 69, 47];
+const BLUE = [31, 85, 217];
 const WHITE = [255, 255, 255];
 
-/** The colour at a point of the unit square, or null for outside. */
-function colourAt(x, y) {
-  const r = 0.22;
-  const dx = Math.max(r - x, 0, x - (1 - r));
-  const dy = Math.max(r - y, 0, y - (1 - r));
-  if (Math.hypot(dx, dy) > r) return null;
-  // The pin: a disc with a point below it.
-  const inDisc = Math.hypot(x - 0.5, y - 0.42) < 0.26;
-  const inTail = y > 0.55 && y < 0.83 && Math.abs(x - 0.5) < (0.83 - y) * 0.7;
-  if (inDisc || inTail) {
-    // Three lines of a note inside the disc.
-    const line = [0.34, 0.42, 0.5].some(
-      (at) => Math.abs(y - at) < 0.022 && Math.abs(x - 0.5) < 0.14,
-    );
-    return line ? ACCENT : WHITE;
+/** How far a point is outside a box whose bottom left corner is square. Less than 0 is inside. */
+function tab(x, y, left, top, size, round) {
+  const half = size / 2;
+  const dx = x - left - half;
+  const dy = y - top - half;
+  const r = dx < 0 && dy > 0 ? 0 : round;
+  const qx = Math.abs(dx) - half + r;
+  const qy = Math.abs(dy) - half + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
+const stroke = (x, y, from, to, at, width) =>
+  Math.hypot(x - Math.max(from, Math.min(x, to)), y - at) <= width / 2;
+
+/** The colour at a point of a square of 32 by 32, or null for outside. */
+function colourAt(x, y, small) {
+  const front = tab(x, y, 1.5, 8, 22, 5);
+  if (front <= -1.2 || (front <= 0 && small)) {
+    // Two lines of writing. In the smallest size there is room for one.
+    const line = small
+      ? stroke(x, y, 7.5, 17.5, 19, 4)
+      : stroke(x, y, 7.5, 17.5, 16, 2.8) || stroke(x, y, 7.5, 14, 21.5, 2.8);
+    return line ? WHITE : BLUE;
   }
-  return ACCENT;
+  if (front <= (small ? 2 : 1.2)) return WHITE;
+  return tab(x, y, 9, 2, 21, 5) <= 0 ? RED : null;
 }
 
 function chunk(type, data) {
@@ -34,7 +45,10 @@ function chunk(type, data) {
 }
 
 function png(size) {
-  const samples = 4;
+  const samples = 8;
+  // The store wants clear space around the largest one.
+  const edge = size === 128 ? 16 : 0;
+  const art = size - edge * 2;
   const rows = Buffer.alloc((size * 4 + 1) * size);
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
@@ -42,8 +56,9 @@ function png(size) {
       for (let sy = 0; sy < samples; sy++) {
         for (let sx = 0; sx < samples; sx++) {
           const colour = colourAt(
-            (px + (sx + 0.5) / samples) / size,
-            (py + (sy + 0.5) / samples) / size,
+            ((px + (sx + 0.5) / samples - edge) / art) * 32,
+            ((py + (sy + 0.5) / samples - edge) / art) * 32,
+            size <= 16,
           );
           if (!colour) continue;
           for (let c = 0; c < 3; c++) sum[c] += colour[c];

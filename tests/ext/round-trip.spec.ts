@@ -32,7 +32,7 @@ test('reply, follow-up, review, backup and restore', async () => {
   await panel().bringToFront();
   await panel().getByRole('button', { name: 'Make brief (3)' }).click();
   await panel().getByRole('button', { name: 'Copy for AI' }).click();
-  await expect(panel().getByRole('status')).toContainText('Copied');
+  await expect(panel().getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
   const id = /DN-\w{4}-1/.exec(await ext.clipboard())?.[0] ?? '';
   expect(id).toBeTruthy();
 
@@ -72,7 +72,7 @@ test('reply, follow-up, review, backup and restore', async () => {
   await panel().getByRole('button', { name: 'Reopen all missed (1)' }).click();
   await panel().getByRole('button', { name: 'Make follow-up brief' }).click();
   await panel().getByRole('button', { name: 'Copy for AI' }).click();
-  await expect(panel().getByRole('status')).toContainText('Copied');
+  await expect(panel().getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
   const followUp = await ext.clipboard();
   expect(followUp).toContain(`Follow-up to ${id}.`);
   expect(followUp).toContain('**1 note: N2**');

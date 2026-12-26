@@ -198,4 +198,8 @@ export function isCovered(element: Element, rect: DOMRect): boolean {
  * inside a section goes on ticking without making it another section.
  */
 export const contentMark = (element: Element): string =>
-  `${element.getAttribute('src') ?? ''}|${(element.textContent ?? '').slice(0, 300).replace(/\d+([.,:]\d+)*/g, '#')}`;
+  // Cut after the digits are gone, or a longer number would push other words over the edge.
+  `${element.getAttribute('src') ?? ''}|${(element.textContent ?? '')
+    .slice(0, 5000)
+    .replace(/\d+([.,:]\d+)*/g, '#')
+    .slice(0, 300)}`;
