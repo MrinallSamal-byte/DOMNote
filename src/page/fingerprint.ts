@@ -326,13 +326,18 @@ const KIND_WORDS: Record<string, string> = {
   div: 'block',
   dialog: 'dialog',
   iframe: 'frame',
+  article: 'card',
+  aside: 'side panel',
+  main: 'main area',
   canvas: 'canvas',
   video: 'video',
 };
 
 export function labelOf(el: Element, mask: string): string {
   const kind = KIND_WORDS[el.localName] ?? el.localName;
-  const name = nameOf(el, mask) ?? textOf(el, mask);
+  // A box of many things is best named by its heading.
+  const heading = el.children.length > 1 ? el.querySelector('h1,h2,h3,h4,h5,h6') : null;
+  const name = nameOf(el, mask) ?? (heading ? textOf(heading, mask) : textOf(el, mask));
   if (!name) return kind;
   const short = name.length > 40 ? `${cut(name, 39)}…` : name;
   return `"${short}" ${kind}`;

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { AppliesTo, Kind } from '../core/schema';
+import { px } from './px';
 
 export type Draft = {
   kind: Kind;
@@ -63,7 +64,7 @@ export function NoteBox(props: BoxProps) {
   );
 
   return (
-    <section class="panel box" style={props.position} role="dialog" aria-label="New note">
+    <section class="panel box" style={px(props.position)} role="dialog" aria-label="New note">
       <header>
         <strong>{props.title}</strong>
         {props.canStep && (

@@ -1,5 +1,6 @@
 import type { Attach, Note } from '../core/schema';
 import { STATUS_LABELS } from '../core/status';
+import { px } from './px';
 
 export type Pin = { note: Note; state: Attach; x: number; y: number };
 
@@ -55,7 +56,7 @@ export function Pins({ pins, open, setOpen, confirm, repick }: PinsProps) {
             <button
               type="button"
               class={`pin ${note.status}${maybe ? ' maybe' : ''}`}
-              style={{ left: first.x, top: first.y }}
+              style={px({ left: first.x, top: first.y })}
               aria-expanded={shown}
               aria-label={`Note ${names}, ${STATUS_LABELS[note.status]}${maybe ? ', maybe the wrong place' : ''}`}
               onClick={(e) => e.isTrusted && setOpen(shown ? null : note.number)}
@@ -65,10 +66,10 @@ export function Pins({ pins, open, setOpen, confirm, repick }: PinsProps) {
             {shown && (
               <div
                 class="panel popover"
-                style={{
+                style={px({
                   left: Math.max(8, Math.min(first.x, window.innerWidth - 296)),
                   top: Math.max(8, Math.min(first.y + 30, window.innerHeight - 220)),
-                }}
+                })}
               >
                 <ul>
                   {group.map((pin) => (

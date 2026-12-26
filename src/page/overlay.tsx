@@ -22,6 +22,7 @@ import { fingerprint, labelOf, visibleText } from './fingerprint';
 import { isMasked, maskRects, maskSelector } from './mask';
 import { type Draft, NoteBox } from './notebox';
 import { type PickMode, startPicker } from './picker';
+import { px } from './px';
 import { type Pin, Pins } from './pins';
 import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
 import { CSS_TEXT } from './styles';
@@ -1121,23 +1122,23 @@ export function createOverlay() {
           <div
             key={`${i}-${o.kind}`}
             class={`outline ${o.kind}`}
-            style={{ left: o.x, top: o.y, width: o.width, height: o.height }}
+            style={px({ left: o.x, top: o.y, width: o.width, height: o.height })}
           />
         ))}
         {state.tag && (
-          <div class="tag" style={{ left: state.tag.x, top: state.tag.y }}>
+          <div class="tag" style={px({ left: state.tag.x, top: state.tag.y })}>
             {state.tag.text}
           </div>
         )}
         {state.flash && (
           <div
             class="flash"
-            style={{
+            style={px({
               left: state.flash.x - 4,
               top: state.flash.y - 4,
               width: state.flash.width + 8,
               height: state.flash.height + 8,
-            }}
+            })}
           />
         )}
         <Pins
@@ -1161,15 +1162,19 @@ export function createOverlay() {
             maxLength={2000}
             style={{
               ...editor.style,
-              left: viewportRect(editor.element).x,
-              top: viewportRect(editor.element).y,
-              width: Math.max(120, viewportRect(editor.element).width + 8),
-              height: Math.max(28, viewportRect(editor.element).height + 4),
+              ...px({
+                left: viewportRect(editor.element).x,
+                top: viewportRect(editor.element).y,
+                width: Math.max(120, viewportRect(editor.element).width + 8),
+                height: Math.max(28, viewportRect(editor.element).height + 4),
+              }),
             }}
             onInput={(e) => set({ editor: { ...editor, value: e.currentTarget.value } })}
             onBlur={() => finishEdit(true)}
           />
         )}
+        {/* Before the box, so that in a short window the box lies on top of it. */}
+        <Toolbar />
         {box && (
           <NoteBox
             key={box.target}
@@ -1194,7 +1199,6 @@ export function createOverlay() {
             }}
           />
         )}
-        <Toolbar />
         {state.toast && (
           <div class="panel toast" role="status">
             {state.toast}
