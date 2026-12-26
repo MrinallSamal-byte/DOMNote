@@ -37,7 +37,7 @@ import {
   shadowOf,
   viewportRect,
 } from './dom';
-import { classWord, fingerprint, labelOf, similarTo, visibleText } from './fingerprint';
+import { classWord, fingerprint, isDrawing, labelOf, similarTo, visibleText } from './fingerprint';
 import { Marks, type Outline, type Tag } from './marks';
 import { isMasked, maskSelector } from './mask';
 import { type Crumb, type Draft, NoteBox, type Shot } from './notebox';
@@ -972,6 +972,7 @@ export function createOverlay() {
   const crumbName = (element: Element): string =>
     componentFor(element) ||
     (/^(div|span)$/.test(element.localName) && classWord(element)) ||
+    (isDrawing(element) && 'Drawing') ||
     (KIND_WORDS_SHORT[element.localName] ??
       (/^h[1-6]$/.test(element.localName) ? 'Heading' : element.localName));
 

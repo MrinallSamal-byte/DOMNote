@@ -148,6 +148,26 @@ Asked for by the user once they had tried it, on 26 December 2026:
 
 Seen passing in GitHub Actions after these (version 0.2.0): 147 unit tests, 121 page tests and 13 extension tests. Not tried: the user's own site, other browsers than Chromium, a Mac or Windows computer, the Chrome permission prompts, and pages whose motion is drawn on a canvas.
 
+### Version 0.3.0, 27 December 2026
+
+The user asked for a fresh, detailed check: more precise, easier to use, better looking, ready for real use. Checked from a clean copy on an invented site built like the user's (`fixtures/html/stage.html`): a slideshow moved by a script, cards that are links all over, a running strip, parts that fade in, floating buttons.
+
+What was wrong, worst first, each with a test that failed before:
+
+1. The highlight vanished as soon as the mouse moved with the keys held, so people picked blind.
+2. A photo on a card with a stretched link picked the title elsewhere on the card.
+3. A click could take something else than the highlight showed: after moving it with the arrow keys, or when a slide changed between press and release.
+4. Words left selected opened a note as soon as the keys went down.
+5. Notes were marked "check the pin" without need, because the score looked for a clue under another name than it was kept.
+6. **Unfreeze** played animations again that had ended or that the page had stopped.
+7. A ticking clock inside a part cost it its picture.
+
+Also found and fixed: pictures that could be of another tab, text that a reload could put on another part, deletes without a way back, project files that still held deleted notes, an empty panel when the database could not be opened. The look was replaced as a whole, see [Look](DESIGN.md#look).
+
+Seen passing here: 161 unit tests and 145 page tests. In GitHub Actions, on the commit before the last wording changes: 161 unit, 144 page and 13 extension tests in Playwright's full Chromium. With 200 notes on the large page, no task took over 50 ms. On the moving page with 41 notes DOMNote used about 6% of one processor core.
+
+**Not tried:** the user's own site, Windows, a Mac, Edge, Brave, Chrome's own permission prompts, a real click on the icon, the real `Alt+N`, and the side panel opening from the page. Nothing was sent to the Chrome Web Store.
+
 ## Progress
 
 Update this table in the commit that finishes a milestone. "Seen passing" names where the tests ran: here or in GitHub Actions.

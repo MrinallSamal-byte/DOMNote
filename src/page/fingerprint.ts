@@ -383,8 +383,12 @@ export function classWord(el: Element): string {
   return '';
 }
 
+/** The same tag draws a tiny sign and a picture as wide as the page. */
+export const isDrawing = (el: Element): boolean =>
+  el.localName === 'svg' && Math.max(el.clientWidth, el.clientHeight) > 72;
+
 export function labelOf(el: Element, mask: string): string {
-  const kind = KIND_WORDS[el.localName] ?? el.localName;
+  const kind = isDrawing(el) ? 'drawing' : (KIND_WORDS[el.localName] ?? el.localName);
   // A box of many things is best named by its heading.
   const heading = el.children.length > 1 ? el.querySelector('h1,h2,h3,h4,h5,h6') : null;
   const name =

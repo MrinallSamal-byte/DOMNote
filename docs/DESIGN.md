@@ -1,6 +1,6 @@
 # DOMNote design
 
-Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidence and [BRIEF_FORMAT.md](BRIEF_FORMAT.md) the exact output.
+Design of version 1 with what 0.3.0 changed, 27 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidence and [BRIEF_FORMAT.md](BRIEF_FORMAT.md) the exact output.
 
 **The job:** collect remarks pinned to parts of a website, across pages and days, then hand them to an AI agent that already has the code, so that it changes the right places and misses none.
 
@@ -43,7 +43,7 @@ Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidenc
 
 | # | Feature | The real use |
 |---|---|---|
-| 1 | **Point and note.** Hold `Alt+Shift` and click an element; let go and the page works as usual. Drag for an area. Select words first to note them. Add several elements to one note. Note a whole page or the whole site. | "Make these three cards the same height." |
+| 1 | **Point and note.** Hold `Alt+Shift` and click an element; let go and the page works as usual. Drag for an area. Click words you have selected to note them. Add several elements to one note. Note a whole page or the whole site. | "Make these three cards the same height." |
 | 2 | **Try changes on the page.** New words, text size, colours, spacing and size, seen at once, compared with before, and recorded as exact values. Double-click words to rewrite them. | Fixing copy without describing it. |
 | 3 | **Three kinds:** Change, Fix, Ask. | "Why is this grey?" must not trigger a rewrite. |
 | 4 | **This one or all like it.** Offered when an element has look-alikes. | One button is really a component used 12 times. |
@@ -55,7 +55,8 @@ Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidenc
 | 10 | **Checklist from the AI's reply**, with missed notes flagged. | Trust, without re-reading the code. |
 | 11 | **Before and now, accept or reopen**, then a follow-up brief. | The second round is as easy as the first. |
 | 12 | **Overlap warning** before the brief: notes on the same element. | Two remarks that contradict each other. |
-| 13 | **Backup and import** of a project file. | Moving computers, or merging a colleague's notes. |
+| 13 | **Undo** for a note saved, deleted, accepted or sent back by mistake. | Working fast without fear. |
+| 14 | **Backup and import** of a project file. | Moving computers, or merging a colleague's notes. |
 
 ### Left out of version 1 on purpose
 
@@ -102,8 +103,11 @@ flowchart LR
 entrypoints/        background.ts, overlay.ts, page-probe.ts, sidepanel/, sample/
 src/core/           schema.ts status.ts brief.ts result.ts anchor-score.ts source-frames.ts clean.ts project.ts
 src/background/     start.ts (Chrome wiring), handlers.ts, compose.ts
-src/page/           overlay.tsx picker.ts notebox.tsx pins.tsx fingerprint.ts mask.ts attach.ts source-lookup.ts probe.ts text-edit.ts
-src/panel/          views and components
+src/page/           overlay.tsx (holds it together), picker.ts visible.ts (what is under the mouse), pictures.ts area.ts,
+                    dock.tsx notebox.tsx marks.tsx pins.tsx try.tsx preview.ts text-edit.ts overlay.css,
+                    fingerprint.ts mask.ts attach.ts, source-lookup.ts probe.ts
+src/panel/          one file for each screen
+src/ui/             colours, icons, logo and words that the page and the panel share
 src/store/          db.ts (IndexedDB through idb), change events
 fixtures/           html/, vite-react/, next-app/, hostile/
 tests/unit  tests/page  tests/ext
@@ -167,6 +171,7 @@ type Note = {
   places: Place[];                                    // none for page and site, 1 to 12 otherwise
   area?: Rect;                                        // page coordinates
   errors: string[];                                   // Fix notes only, up to 5
+  erased?: boolean;                                   // deleted for good: only the number is left
   imageId?: string;                                   // "before"
   imageError?: string;                                // why there is no picture
   attach?: "attached" | "maybe" | "lost";             // what the last visit to the page found
@@ -237,7 +242,7 @@ stateDiagram-v2
   sent --> sent: handed over again
 ```
 
-"Done" is the agent's claim. Only the user makes a note "accepted". Editing a sent note asks first, and then reopens it.
+"Done" is the agent's claim. Only the user makes a note "accepted". Editing a sent note reopens it, and the panel says so before saving.
 
 ### Projects and pages
 
@@ -250,31 +255,42 @@ stateDiagram-v2
 
 ### On the page
 
-- **The page works as usual** until picking is switched on. A small toolbar at the bottom says which keys do that and offers **Keep picking**, **Page** and close.
-- **Holding the keys** (`Alt+Shift`; `Ctrl+Shift` or `Ctrl+Alt` can be chosen in Settings, since `Alt+Shift` changes the keyboard language on some computers) turns picking on, and letting go turns it off. The keys are read from mouse events too, so it works while the keyboard is in the side panel. An open note box stays, to be typed in and saved.
-- **Keep picking**, a button and a setting (off by default), picks without holding anything, for those who cannot. Then the toolbar shows Element, Text, Area, Page and Done, with the keys `E`, `T`, `A`, `P`, `Esc`, and holding `Alt` alone lets the page work.
-- **Hover:** a thin outline and a small label with the element's name, its size and, on development sites, the component that wrote it.
-- **While picking:** a click picks; a drag draws an area; selected words are taken up as the keys go down; a double-click rewrites words; `F` freezes the page (pauses animations and keeps menus open) until **Unfreeze**. The user's clicks do not reach the page. Events made by the page's own scripts pass untouched.
-- **Choosing the right box:** arrow up selects the parent, arrow down goes back. This solves most mis-clicks.
-- **Note box:** kind (Change, Fix, Ask), the remark, and Save. **Add more elements** shrinks the box to a corner while the others are clicked. Rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". The box can be dragged by its title. `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
+- **The page works as usual** until picking is switched on. A small bar at the bottom says which keys do that. It also opens the side panel, offers **Keep picking** and **Note the whole page**, and hides DOMNote. It can be dragged to any of six places, because every fixed place covers something on some site.
+- **Holding the keys** (`Alt+Shift`; `Ctrl+Shift` or `Ctrl+Alt` can be chosen in Settings, since `Alt+Shift` changes the keyboard language on some computers) turns picking on, and letting go turns it off. The bar and a line around the window turn blue meanwhile, so nobody has to guess. The keys are read from mouse events too, so it works while the keyboard is in the side panel. An open note box stays, to be typed in and saved.
+- **What is highlighted is what gets picked.** The highlight follows the mouse, a scroll, and a slide that changes under a still mouse. If the page changes between press and release, the pick stays what it was at the press. A highlight moved with the arrow keys is what the next click takes.
+- **Hover:** a double line, colour between white, that shows on any background. Its label has the element's name, what it is, on development sites the component that wrote it, and its size. It never leaves the screen.
+- **While picking:** a click picks; a drag draws an area; a click on selected words notes those words; a double-click rewrites words; `F` freezes the page (pauses what is moving and keeps menus open) until **Unfreeze**. The user's clicks do not reach the page. Events made by the page's own scripts pass untouched. Words selected earlier open nothing by themselves. Pins fade and let the mouse through, so that what lies under them can be picked.
+- **Choosing the right box:** the note box has a row such as "Section › Card › Button". Pointing at a name shows that box on the page, and a click takes it. Arrow up and down do the same.
+- **Keep picking**, a button and a setting (off by default), picks without holding anything, for those who cannot. Then the bar shows Part, Words, Area, the whole page and Done, with the keys `E`, `T`, `A`, `P`, `Esc`, and holding `Alt` alone lets the page work.
+- **Note box:** what was picked with its picture, the remark, the kind (Change, Fix, Ask), and Save. The picture is the one that will go along, so a wrong one is seen before it is saved; when there is none, a click takes it again. Rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". **Add another part** shrinks the box to a corner while the others are clicked. The box can be dragged by its title. `Ctrl` or `Cmd` with `Enter` saves, and **Undo** takes a saved note back. An unsaved remark survives a click elsewhere and a reload. If its element is another one after the reload, it becomes a note on the whole page and says so.
 - **Try changes** (one element): words, text size, text and background colour, space inside and around, width and height. The page shows them at once, on every look-alike when "All like this" is chosen. **Show before** compares. Saving, cancelling or picking something else puts back exactly what was there; anything the page's own code changed meanwhile is left alone. The note keeps each value as *from* and *to*, so nothing needs to be typed.
-- **Pins:** the note number, coloured and shaped by status, so colour is never the only signal.
+- **Pins:** the note number on a tab at the top left corner of its element, coloured by kind, filled or not and with a sign by status, so colour is never the only signal.
 - **Opening DOMNote:** the icon, or `Alt+N`. It was `Alt+Shift+D`, which the held keys would have set off.
 - **Without a mouse:** with the keys held, or with Keep picking, arrow keys move the highlight (up to the parent, down to a child, left and right to neighbours) and `Enter` picks.
-- **Every page of a site:** DOMNote comes back by itself on pages of sites that have notes, where Chrome lets it read them: localhost always, other sites after the side panel's **Allow this site** (asked once). Closing it on a tab keeps it closed there.
+- **Every page of a site:** DOMNote comes back by itself on pages of sites that have notes, where Chrome lets it read them: localhost always, other sites after the side panel's **Allow this site** (asked once). Hiding it on a tab keeps it hidden there.
 
 ### Side panel
 
-1. **Notes** (home): project name, count, notes grouped by page, filters by status. Main button: **Make brief (12)**.
-2. **Note:** picture, remark, details, source, history, delete.
-3. **Make brief:** which notes (default: every open and reopened note), overlap warnings, a preview of the pictures with "leave this picture out", then **Copy for AI** and **Save package**.
-4. **Results:** a paste box, then "11 of 12 done, 1 missed", grouped with the missed ones first. A note deleted after the brief went out still counts in the total and is named, so a gap is never hidden. A button copies the shown brief again, so that no part of a split brief is stranded when the panel is left.
-5. **Review:** one note at a time. Before and now, the agent's sentence, **Accept**, **Still wrong**. "Go to page" opens the right page and scrolls to the pin. When the note is not found, or may be in the wrong place, no new picture is taken and the panel says why: a picture of another element would pass for proof.
-6. **Settings:** hidden parts, addresses in this project, backup, import, delete project.
+The work has three steps, and so has the panel: **Notes**, **Brief**, **Check**. Each screen has one main button, at the bottom where it does not move.
 
-First run shows one screen with three lines on how it works, and opens a sample page to try.
+1. **Notes** (home): grouped by page, the page beside the panel first, each with a small picture that has the noted part in its middle. A filter by status and, from 8 notes on, a search. Main button: **Make brief (12)**.
+2. **Note:** picture, remark and kind, both open to change at once, **Show on page**, **Send only this**, **Pin again**, delete, details, history. Changing a note that was sent says that it reopens it.
+3. **Brief:** which notes (default: every open and reopened note), overlap warnings, the pictures with a tick each, then **Copy for AI** and **Save package**. After that the screen shows what to do next.
+4. **Check:** a paste box that reads a reply as soon as it is pasted, then "11 of 12 done, 1 missed", grouped with the missed ones first. Without a usable reply, notes can be marked by hand. A note deleted after the brief went out still counts in the total and is named, so a gap is never hidden. A button copies the shown brief again, so that no part of a split brief is stranded when the panel is left.
+5. **Review:** one note at a time. Before and now, the agent's sentence, **Accept**, **Still wrong**, each with **Undo**. "Look at the page" opens the right page and scrolls to the pin. When the note is not found, or may be in the wrong place, no new picture is taken and the panel says why: a picture of another element would pass for proof.
+6. **Settings:** keys, project name, addresses in this project, hidden parts, deleted notes, backup, import, delete project.
 
-Look: system font, light and dark, one accent colour, 14 px base, 32 px minimum targets, visible focus, no motion when the user prefers reduced motion. Everything is usable by keyboard.
+**Deleting** a note asks nothing and offers **Undo**. For a week it can also be brought back from Settings. Then only its number is left. A project file never holds the text or picture of a deleted note.
+
+First run shows one screen: a picture of the idea, three steps, and a sample page with mistakes to find.
+
+### Look
+
+A proof-reader's desk: graphite for what is only there to be read, and a red-and-blue pencil for the marks. `src/ui/tokens.css` holds every colour for both the page and the panel.
+
+- Blue is a change and whatever is active, red is something broken, graphite is a question. Green means done and nothing else.
+- The number tab, with its one square corner, is the same on the page, in every list and in the icon.
+- System font, 14 px base, light and dark, 32 px minimum targets, visible focus, no motion when the user prefers reduced motion. Everything is usable by keyboard.
 
 ## Capturing an element
 
@@ -286,9 +302,9 @@ Look: system font, light and dark, one accent colour, 14 px base, 32 px minimum 
 - **Styles:** `display`, `position`, `font-family`, `font-size`, `font-weight`, `line-height`, `color`, `background-color`, `padding`, `margin`, `gap`, `border`, `border-radius`, `width`, `height`. Leave out initial values.
 - **Similar elements:** the same tag, same stable classes and same parent shape, counted at the pick. Count at most 200. (An earlier plan counted by source line, but the line is only known after saving, and the note box needs the count at once.)
 - **Errors:** on local sites, the page script records uncaught errors, unhandled rejections and `console.error` text while DOMNote is active: the last 20 in memory, 300 characters each. Fix notes take the last 5 and show them for removal.
-- **Screenshot:** taken when the element is picked, not when the note is saved, because by then a slideshow may have moved on, a menu closed or another page opened. Everything else in a note (description, page, screen size, source frames) is read at the same moment. The overlay makes its own UI see-through, holds the page's animations still, waits two frames and reports the part of the element that shows and all rectangles to hide. The background captures, asks again, crops to the element plus 80 px, covers the hidden parts, draws an outline and saves WebP at quality 0.85, at most 1,280 px wide. Captures go through a queue of at most 2 a second.
-- **A wrong picture is worse than none.** It is dropped, and the note says why, when the element moved more than 8 px between the two measurements (after one more try), showed something else, was out of view, see-through or covered, or the window changed size.
-- **What is picked is what a person sees there.** See-through layers, empty layers laid over something and shades a box draws over its own picture are looked through. Pins and outlines cover only the part of an element that shows, and there is no pin where it does not show.
+- **Screenshot:** taken when the element is picked, not when the note is saved, because by then a slideshow may have moved on, a menu closed or another page opened. Everything else in a note (description, page, screen size, source frames) is read at the same moment. The overlay makes its own UI see-through, holds the page's animations still, waits two frames and reports the part of the element that shows and all rectangles to hide. The background captures, asks again, crops to the element plus 80 px, or to 640 by 400 px around a small one so that its place on the page can be told, covers the hidden parts, draws a blue outline between white lines and saves WebP at quality 0.85, at most 1,280 px wide. Captures go through a queue of at most 2 a second.
+- **A wrong picture is worse than none.** It is dropped, and the note says why, when the element moved more than 8 px between the two measurements (after one more try), showed something else (a ticking clock inside it does not count), was out of view, see-through or covered, or the window changed size.
+- **What is picked is what a person sees there.** See-through layers, empty layers laid over something and shades a box draws over its own picture are looked through. A link stretched over a whole card is looked through too: the photo under the mouse is picked, not the title that holds the link. A drawing is picked as a whole, and when it is all that a button shows, the button is. Pins and outlines cover only the part of an element that shows, and there is no pin where it does not show.
 
 Text is edited in a box laid over the element with the same type and colours. The page itself is not changed, so a React page cannot be upset by it.
 
@@ -372,10 +388,13 @@ All messages are objects with a `type`, checked with Zod on arrival. The backgro
 | `overlay/start`, `overlay/stop` | background → overlay | whether to keep picking on. The page then asks for its notes, masks and key settings |
 | `note/draft` | overlay → background | a note without number, and the name of its picture. The reply holds the saved note |
 | `note/patch` | overlay → background | ID and source, or attach state |
-| `shot/request`, `shot/discard` | overlay → background | the name of a picture taken at a pick, or a note ID for a "now" picture |
+| `shot/request`, `shot/discard` | overlay → background | the name of a picture taken at a pick, or a note ID for a "before" or "now" picture. The reply holds the picture for the note box |
 | `shot/measure`, `shot/after` | background → overlay | where the element shows and what to hide, before and after the capture |
 | `notes/changed` | anyone → all, by BroadcastChannel inside the extension | project ID |
 | `overlay/box` | overlay → background | the note box that is open, so the side panel can offer the same one |
+| `note/undo` | overlay → background | ID of a note saved less than a minute ago |
+| `overlay/dock`, `panel/open` | overlay → background | where the bar was put; open the side panel, at a note |
+| `page/start`, `page/pick`, `page/repin` | panel → background | switch DOMNote on for the tab beside it; pick without keys; pin a note again |
 | `page/goto` | panel → background | note ID: open or reuse the tab, scroll, flash |
 | `probe/ask`, `probe/answer` | overlay ↔ page script, by DOM event | a random name per injection. The answer is untrusted: at most 40 frames, 2,000 characters each |
 

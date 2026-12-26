@@ -253,3 +253,22 @@ test('the name beside the highlight stays on the screen', async ({ fake, page })
   }
   await letGo(page);
 });
+
+test('a large drawing is not called an icon', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`, false);
+  await page.evaluate(() => {
+    const draw = (id: string, size: number) =>
+      `<svg id="${id}" width="${size}" height="${size}" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`;
+    const holder = document.createElement('p');
+    holder.innerHTML = `${draw('large', 200)} ${draw('small', 20)}`;
+    document.querySelector('main')?.prepend(holder);
+  });
+  for (const [id, name] of [
+    ['large', 'Drawing'],
+    ['small', 'Icon'],
+  ] as const) {
+    await page.locator(`#${id}`).click({ modifiers: ['Alt', 'Shift'] });
+    await expect(title(fake)).toHaveText(name);
+    await fake.box.getByRole('button', { name: 'Cancel' }).click();
+  }
+});
