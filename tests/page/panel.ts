@@ -1,0 +1,71 @@
+// Opens the built side panel as a web page, with a stand-in for the Chrome calls it makes.
+// Notes are put in through the panel's own "Import a project file".
+
+import 'fake-indexeddb/auto';
+import type { Page } from '@playwright/test';
+import type { Note, NoteDraft } from '../../src/core/schema';
+import { backupFile } from '../../src/panel/files';
+import { openStore } from '../../src/store/db';
+
+export const PANEL = 'http://localhost:4200/sidepanel.html';
+
+const STUB = `
+  window.__sent = [];
+  const listeners = { addListener() {}, removeListener() {} };
+  window.chrome = {
+    runtime: {
+      id: 'test-ext',
+      getURL: (path) => 'http://localhost:4200/' + path,
+      sendMessage: async (message) => { window.__sent.push(message); return { ok: true }; },
+      onMessage: listeners,
+    },
+    tabs: {
+      query: async () => [{ id: 1, url: 'http://localhost:3000/', windowId: 1 }],
+      create: async () => ({ id: 2 }),
+      onActivated: listeners,
+    },
+    storage: {
+      session: { get: async () => ({}) },
+      local: { get: async () => ({}), set: async () => {} },
+      onChanged: listeners,
+    },
+    permissions: { request: async () => true },
+  };
+`;
+
+let counter = 0;
+
+/** A project file holding the given notes, made with the real store. */
+export async function projectFile(
+  drafts: NoteDraft[],
+  options: { picture?: ArrayBuffer; change?: (note: Note) => Note } = {},
+): Promise<Buffer> {
+  const store = await openStore({ name: `panel-${process.pid}-${Date.now()}-${counter++}` });
+  let projectId = '';
+  for (const draft of drafts) {
+    const { note, project } = await store.createNote(draft);
+    projectId = project.id;
+    if (options.picture) {
+      await store.putImage(note.id, 'before', {
+        type: 'image/webp',
+        width: 40,
+        height: 20,
+        bytes: options.picture,
+      });
+    }
+    if (options.change) await store.updateNote(note.id, options.change);
+  }
+  const file = await backupFile(store, projectId);
+  store.close();
+  return Buffer.from(file);
+}
+
+export async function openPanel(page: Page, file?: Buffer): Promise<void> {
+  await page.addInitScript(STUB);
+  await page.goto(PANEL);
+  if (!file) return;
+  await page
+    .getByLabel('Import a project file')
+    .setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: file });
+  await page.getByRole('button', { name: /Make brief/ }).waitFor();
+}

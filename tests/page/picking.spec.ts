@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { HOSTILE, HTML } from './harness';
+import { HOSTILE, HTML, NEXT } from './harness';
 
 const pro = 'article:nth-of-type(2)';
 
@@ -253,4 +253,40 @@ test('Done stops picking and the close button removes DOMNote', async ({ fake, p
   await page.locator('#close-dialog').click();
   await page.getByRole('button', { name: 'Hide DOMNote on this page' }).click();
   await expect(page.locator('domnote-overlay')).toHaveCount(0);
+});
+
+test('pins follow a route change inside a single-page app', async ({ fake, page }) => {
+  await fake.open(`${NEXT}/`);
+  await page.getByRole('heading', { name: 'Choose a plan' }).click();
+  await fake.write('On the home page.');
+  const pin = page.getByRole('button', { name: 'Note N1, Open' });
+  await expect(pin).toBeVisible();
+  await page.getByRole('link', { name: 'About us' }).click({ modifiers: ['Alt'] });
+  // Alt-click on a link downloads it in Chrome, so move with the keyboard instead if needed.
+  if (!page.url().endsWith('/about')) {
+    await page.getByRole('button', { name: 'Stop picking (Esc)' }).click();
+    await page.getByRole('link', { name: 'About us' }).click();
+  }
+  await expect(page).toHaveURL(`${NEXT}/about`);
+  await expect(pin).toBeHidden();
+  await page.getByRole('link', { name: 'Back home' }).click();
+  await expect(pin).toBeVisible();
+});
+
+test('a doubtful pin asks, and "pick again" moves it', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.locator(`${pro} .buy`).click();
+  await fake.write('Bigger.');
+  // Take the noted button away: its twins remain.
+  await page.locator(pro).evaluate((card) => card.remove());
+  const maybe = page.getByRole('button', { name: 'Note N1, Open, maybe the wrong place' });
+  await expect(maybe).toBeVisible();
+  await expect.poll(async () => (await fake.note(1)).attach).toBe('maybe');
+  await maybe.click();
+  await expect(page.getByText('Is this still the right place?')).toBeVisible();
+  await page.getByRole('button', { name: 'Pick again' }).click();
+  await page.getByRole('heading', { name: 'Team' }).click();
+  await expect.poll(async () => (await fake.note(1)).places[0]?.text).toBe('Team');
+  expect((await fake.note(1)).attach).toBe('attached');
+  expect(await fake.notes()).toHaveLength(1);
 });

@@ -7,7 +7,7 @@ const executablePath = process.env.DOMNOTE_CHROMIUM;
 
 const server = (command: string, port: number) => ({
   command,
-  url: `http://127.0.0.1:${port}/`,
+  url: `http://127.0.0.1:${port}/${port === 4200 ? 'sidepanel.html' : ''}`,
   reuseExistingServer: !process.env.CI,
   timeout: 120_000,
 });
@@ -33,5 +33,7 @@ export default defineConfig({
     server('npm run fixture:vite', 5173),
     server('npm run fixture:next', 3000),
     server('npm run fixture:react18', 5174),
+    // The built side panel, so that page tests can use it with a stand-in for Chrome.
+    server('node scripts/serve-static.mjs .output-test/chrome-mv3 4200', 4200),
   ],
 });
