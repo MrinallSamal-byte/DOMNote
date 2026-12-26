@@ -164,9 +164,9 @@ What was wrong, worst first, each with a test that failed before:
 
 Also found and fixed: pictures that could be of another tab, text that a reload could put on another part, deletes without a way back, project files that still held deleted notes, an empty panel when the database could not be opened. The look was replaced as a whole, see [Look](DESIGN.md#look).
 
-Seen passing here: 163 unit tests and 145 page tests. In GitHub Actions, on the commit before the last wording changes: 161 unit, 144 page and 13 extension tests in Playwright's full Chromium. With 200 notes on the large page, no task took over 50 ms. On the moving page with 41 notes DOMNote used about 6% of one processor core.
+Seen passing here: 163 unit tests and 145 page tests. In GitHub Actions, on commit 0762c7f: the same, and 14 extension tests in Playwright's full Chromium, among them the bar on the page opening the real side panel. With 200 notes on the large page, no task took over 50 ms. On the moving page with 41 notes DOMNote used about 6% of one processor core.
 
-**Not tried:** the user's own site, Windows, a Mac, Edge, Brave, Chrome's own permission prompts, a real click on the icon, the real `Alt+N`, and the side panel opening from the page. Nothing was sent to the Chrome Web Store.
+**Not tried:** the user's own site, Windows, a Mac, Edge, Brave, Chrome's own permission prompts, a real click on the icon and the real `Alt+N`. Nothing was sent to the Chrome Web Store.
 
 ## Progress
 
