@@ -30,17 +30,18 @@ export class Loaded {
   }
 
   /** Opens a page and starts DOMNote on it, as the icon click would. */
-  async open(url: string): Promise<Page> {
+  async open(url: string, picking = true): Promise<Page> {
     const page = await this.context.newPage();
     await page.goto(url, { waitUntil: 'load' });
-    await this.start(page);
+    await this.start(page, picking);
     return page;
   }
 
-  async start(page: Page): Promise<void> {
+  /** With `picking` false it starts as the icon click does: the page works as usual. */
+  async start(page: Page, picking = true): Promise<void> {
     const reply = await this.panel.evaluate(
-      (u) => chrome.runtime.sendMessage({ type: 'test/start', url: u }),
-      page.url(),
+      ([url, on]) => chrome.runtime.sendMessage({ type: 'test/start', url, picking: on }),
+      [page.url(), picking] as const,
     );
     expect(reply).toMatchObject({ ok: true });
     await page.bringToFront();

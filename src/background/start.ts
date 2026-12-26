@@ -256,7 +256,9 @@ export function startBackground(): void {
         void chrome.tabs
           .query({})
           .then((tabs) => tabs.find((t) => t.url === raw.url)?.id)
-          .then((id) => (id === undefined ? { ok: false, error: 'no tab' } : start(id, true)))
+          .then((id) =>
+            id === undefined ? { ok: false, error: 'no tab' } : start(id, raw.picking !== false),
+          )
           .then(respond, fail);
         return true;
       }

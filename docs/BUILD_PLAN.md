@@ -137,6 +137,14 @@ Use npm. No other runtime dependency without a written reason in the commit mess
 3. Restart Chrome: the notes are still there.
 4. Paste a brief into your own agent, then paste its reply back.
 
+## After version 1
+
+Asked for by the user once they had tried it, on 26 December 2026:
+
+- **Accuracy.** A picture could be outlined beside the picked part: it was taken when the note was saved, and a slideshow had moved on. Now read at the pick, and dropped when in doubt.
+- **Hold to pick.** The page works as usual until `Alt+Shift` is held.
+- **Try changes on the page**, recorded as exact values. This was on the "Later" list.
+
 ## Progress
 
 Update this table in the commit that finishes a milestone. "Seen passing" names where the tests ran: here or in GitHub Actions.
@@ -157,4 +165,4 @@ A detailed check the same day, every screen looked at and the code read against 
 | 7 Results and follow-up | done | here and GitHub Actions | |
 | 8 Live sites, errors, backup | done | here and GitHub Actions | Chrome's permission prompt for "Always on" (what follows it is tested); `file://` pages in the real extension (the overlay on one is tested) |
 | 9 Agent trial | done, passed | see [TRIAL.md](TRIAL.md) | the changed app was not run |
-| 10 Ready to use | done | here and GitHub Actions | pressing `Alt+Shift+D` for real (that Chrome is told about it is tested) |
+| 10 Ready to use | done | here and GitHub Actions | pressing `Alt+N` for real (that Chrome is told about it is tested) |

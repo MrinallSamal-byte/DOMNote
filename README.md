@@ -4,12 +4,12 @@
 
 DOMNote is a browser extension for people who build websites with AI. You walk through your site, click the parts you want changed and type a short remark on each. The notes collect across pages and across days. When you are ready, DOMNote turns all of them into one numbered **brief** that you paste into any AI agent that already has your website's code. The brief tells the agent which file and line each note is about, and makes it answer for every number, so nothing is quietly skipped.
 
-> **Status: version 0.1.0.** Load it unpacked as the [user guide](docs/USER_GUIDE.md) shows. It is not in the Chrome Web Store. What has been tested, and where, is in the [build plan](docs/BUILD_PLAN.md#progress).
+> **Status: version 0.2.0.** Load it unpacked as the [user guide](docs/USER_GUIDE.md) shows. It is not in the Chrome Web Store. What has been tested, and where, is in the [build plan](docs/BUILD_PLAN.md#progress).
 
 ## How it works
 
-1. Open your site and click the DOMNote icon.
-2. Click a part of the page and write a remark, such as "make this button bigger on phones". Repeat on as many pages and days as you like.
+1. Open your site and click the DOMNote icon. The page works as usual.
+2. Hold `Alt+Shift`, click a part of the page and write a remark, such as "make this button bigger on phones". Or try a new size or colour right on the page. Repeat on as many pages and days as you like.
 3. Press **Copy for AI**, or save a package that includes the screenshots.
 4. Paste it into your agent (Claude Code, Codex, Cursor or any other that has the code).
 5. Paste the agent's closing checklist back into DOMNote. It shows what was done, what was not, and what was missed.

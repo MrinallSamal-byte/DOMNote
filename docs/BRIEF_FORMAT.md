@@ -115,6 +115,7 @@ End your reply with this block, one entry for each of the 3 notes, in plain JSON
 ### Variations
 
 - **Text edit:** What I want reads `Change the text "Sign up free" to "Start free".`, followed by the remark if there is one.
+- **Values tried on the page:** What I want lists each as `Change the text size (CSS `font-size`) from 16px to 22px.`, before the remark, and the details add `- **Tried on the page:** I saw these values and want them. Use a token or class of the project that gives the same value where there is one.` Colours are written as hex, or `rgba(…)` when see-through.
 - **Screen size** reads `any (noted at W × H)` unless the note is only for that size.
 - **Several elements:** one note, with a **Places** list numbered `N4a`, `N4b`…, each with its own code place and page data. The result still has one entry, `N4`.
 - **Area:** lists the largest elements at least 60% inside the area, at most 8, plus their closest shared parent. Says "I marked an area, not one element."

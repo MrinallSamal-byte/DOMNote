@@ -43,8 +43,8 @@ Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidenc
 
 | # | Feature | The real use |
 |---|---|---|
-| 1 | **Point and note.** Click an element, or Shift-click several. Drag for an area. Select words. Note a whole page or the whole site. | "Make these three cards the same height." |
-| 2 | **Edit text in place.** Double-click words, type the new ones. | Fixing copy without describing it. |
+| 1 | **Point and note.** Hold `Alt+Shift` and click an element; let go and the page works as usual. Drag for an area. Select words first to note them. Add several elements to one note. Note a whole page or the whole site. | "Make these three cards the same height." |
+| 2 | **Try changes on the page.** New words, text size, colours, spacing and size, seen at once, compared with before, and recorded as exact values. Double-click words to rewrite them. | Fixing copy without describing it. |
 | 3 | **Three kinds:** Change, Fix, Ask. | "Why is this grey?" must not trigger a rewrite. |
 | 4 | **This one or all like it.** Offered when an element has look-alikes. | One button is really a component used 12 times. |
 | 5 | **Screen size.** Any size, or only around the size it was noted at. | "Too cramped on my phone." |
@@ -59,7 +59,7 @@ Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidenc
 
 ### Left out of version 1 on purpose
 
-Guest links, boards, video, voice, drawing, live style editing, a local helper that starts the agent, integrations, and Firefox. See [Later](#later).
+Guest links, boards, video, voice, drawing, a local helper that starts the agent, integrations, and Firefox. See [Later](#later).
 
 ## Architecture
 
@@ -160,6 +160,7 @@ type Note = {
   target: "element" | "elements" | "text" | "area" | "page" | "site";
   remark: string;                                     // up to 4,000 characters
   textEdit?: { from: string; to: string };
+  tried?: { property: StyleProperty; from: string; to: string }[];  // values tried on the page
   appliesTo: "this" | "all-similar" | "unset";
   screen: { mode: "any" | "around"; width: number; height: number; dpr: number };
   page: { url: string; origin: string; routeKey: string; title: string; framework?: "next" | "react" | "other" };
@@ -249,13 +250,18 @@ stateDiagram-v2
 
 ### On the page
 
-- **Hover:** a thin outline and a small label with the element's name and, on development sites, the component that wrote it.
-- **Toolbar** at the bottom centre: Element, Text, Area, Page, Done. Keys: `E`, `T`, `A`, `P`, `Esc`.
+- **The page works as usual** until picking is switched on. A small toolbar at the bottom says which keys do that and offers **Keep picking**, **Page** and close.
+- **Holding the keys** (`Alt+Shift`; `Ctrl+Shift` or `Ctrl+Alt` can be chosen in Settings, since `Alt+Shift` changes the keyboard language on some computers) turns picking on, and letting go turns it off. The keys are read from mouse events too, so it works while the keyboard is in the side panel. An open note box stays, to be typed in and saved.
+- **Keep picking**, a button and a setting (off by default), picks without holding anything, for those who cannot. Then the toolbar shows Element, Text, Area, Page and Done, with the keys `E`, `T`, `A`, `P`, `Esc`, and holding `Alt` alone lets the page work.
+- **Hover:** a thin outline and a small label with the element's name, its size and, on development sites, the component that wrote it.
+- **While picking:** a click picks; a drag draws an area; selected words are taken up as the keys go down; a double-click rewrites words; `F` freezes the page (pauses animations and keeps menus open) until **Unfreeze**. The user's clicks do not reach the page. Events made by the page's own scripts pass untouched.
 - **Choosing the right box:** arrow up selects the parent, arrow down goes back. This solves most mis-clicks.
-- **Note box:** kind (Change, Fix, Ask), the remark, and Save. Two rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
+- **Note box:** kind (Change, Fix, Ask), the remark, and Save. **Add more elements** shrinks the box to a corner while the others are clicked. Rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". The box can be dragged by its title. `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
+- **Try changes** (one element): words, text size, text and background colour, space inside and around, width and height. The page shows them at once, on every look-alike when "All like this" is chosen. **Show before** compares. Saving, cancelling or picking something else puts back exactly what was there; anything the page's own code changed meanwhile is left alone. The note keeps each value as *from* and *to*, so nothing needs to be typed.
 - **Pins:** the note number, coloured and shaped by status, so colour is never the only signal.
-- **Without a mouse:** `Alt+Shift+D` does what the icon does. Arrow keys move the highlight (up to the parent, down to a child, left and right to neighbours) and `Enter` picks.
-- While picking, the user's clicks are blocked. Events made by the page's own scripts pass untouched. **Done**, or holding `Alt`, lets the page work normally, to open menus for example. An `Alt` click on a link follows it rather than downloading it.
+- **Opening DOMNote:** the icon, or `Alt+N`. It was `Alt+Shift+D`, which the held keys would have set off.
+- **Without a mouse:** with the keys held, or with Keep picking, arrow keys move the highlight (up to the parent, down to a child, left and right to neighbours) and `Enter` picks.
+- **Every page of a site:** DOMNote comes back by itself on pages of sites that have notes, where Chrome lets it read them: localhost always, other sites after the side panel's **Allow this site** (asked once). Closing it on a tab keeps it closed there.
 
 ### Side panel
 
@@ -363,10 +369,11 @@ All messages are objects with a `type`, checked with Zod on arrival. The backgro
 
 | Message | From → to | Content |
 |---|---|---|
-| `overlay/start`, `overlay/stop` | background → overlay | project, notes for this page, masks |
-| `note/draft` | overlay → background | a note without number or picture. The reply holds the saved note |
+| `overlay/start`, `overlay/stop` | background → overlay | whether to keep picking on. The page then asks for its notes, masks and key settings |
+| `note/draft` | overlay → background | a note without number, and the name of its picture. The reply holds the saved note |
 | `note/patch` | overlay → background | ID and source, or attach state |
-| `shot/request` | overlay → background | note ID, rectangle, rectangles to hide, screen ratio, "before" or "now" |
+| `shot/request`, `shot/discard` | overlay → background | the name of a picture taken at a pick, or a note ID for a "now" picture |
+| `shot/measure`, `shot/after` | background → overlay | where the element shows and what to hide, before and after the capture |
 | `notes/changed` | anyone → all, by BroadcastChannel inside the extension | project ID |
 | `overlay/box` | overlay → background | the note box that is open, so the side panel can offer the same one |
 | `page/goto` | panel → background | note ID: open or reuse the tab, scroll, flash |
@@ -396,7 +403,8 @@ DOMNote itself makes no network request except the same-origin source lookups on
 
 | Case | Behaviour |
 |---|---|
-| Menus, tooltips and hover states that close on click | Hold `Alt` to open them. `Alt+Shift+F` freezes the page: pauses animations and blocks outside-click and blur handlers until released. |
+| Menus, tooltips and hover states that close on click | Open them as usual, then hold the keys: the picture is taken at the pick. `F` while picking freezes the page: pauses animations and blocks outside-click and blur handlers until **Unfreeze**. |
+| Slideshows and other moving things | Everything, picture included, is read at the pick. CSS animations are held still for the capture. Something that keeps moving gets no picture rather than a wrong one. |
 | `<dialog>` and top-layer elements | Show the overlay as `popover="manual"`, and re-show it when a dialog opens, so that it stays on top. |
 | Focus traps in modal libraries | Stop `focusin` and `keydown` at the shadow host. If the box still loses focus twice, offer "Type in the side panel instead". |
 | Same-origin frames | Pick inside them, adding frame offsets. Record the frame path. |
@@ -419,8 +427,7 @@ In the order they are likely to matter:
 
 1. **Local helper:** press one button and the notes go to an agent on the same computer over MCP, with a snapshot and undo. Useful for local agents only, and it needs a program to run.
 2. **Exact source for Vue and Svelte**, from the data their development builds expose.
-3. **Live style tweaks:** drag a value, and the note records old and new.
-4. **Screen-size check:** pictures at phone, tablet and desktop widths during review.
-5. **Guest notes:** a link for clients without the extension. Needs a server and accounts.
-6. **Drawing, voice remarks and short recordings.**
-7. **Firefox**, and sending notes to GitHub issues.
+3. **Screen-size check:** pictures at phone, tablet and desktop widths during review.
+4. **Guest notes:** a link for clients without the extension. Needs a server and accounts.
+5. **Drawing, voice remarks and short recordings.**
+6. **Firefox**, and sending notes to GitHub issues.
