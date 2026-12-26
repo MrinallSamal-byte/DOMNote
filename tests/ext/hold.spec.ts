@@ -35,7 +35,7 @@ const insideOutline = (ext: Loaded, imageId: string) =>
       for (let x = 0; x < bitmap.width; x++) {
         const i = (y * bitmap.width + x) * 4;
         const [r = 0, g = 0, b = 0] = data.subarray(i, i + 3);
-        if (r > 190 && g < 60 && b > 55 && b < 100) {
+        if (r > 150 && g < 70 && b > 55 && b < 130) {
           left = Math.min(left, x);
           right = Math.max(right, x);
           top = Math.min(top, y);
