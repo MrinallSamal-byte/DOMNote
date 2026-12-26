@@ -1,10 +1,14 @@
 // What is picked is what is outlined, pinned, pictured and described. Each test reads the
 // saved picture and compares it with where the element really was.
 import type { Page } from '@playwright/test';
+import { cutAround } from './cut';
 import { expect, test } from './fixtures';
 import { type Fake, HTML } from './harness';
 
 type Rgb = [number, number, number];
+
+const WINDOW = { width: 1000, height: 700 };
+const LINE: Rgb = [31, 85, 217];
 
 /**
  * The outline of a picture: where it was drawn, and what the picture itself holds just
@@ -34,7 +38,7 @@ async function outlineIn(fake: Fake, page: Page, imageId: string) {
           at(x + 14, y + height - 14),
           at(x + width - 14, y + height - 14),
         ],
-        line: at(x - 1, y + height / 2),
+        line: at(x - 2, y + height / 2),
       };
     },
     [Buffer.from(image.bytes).toString('base64'), image.type, outline] as const,
@@ -61,8 +65,7 @@ async function expectPictureOf(
   const note = await fake.picture(number);
   expect(note.imageError).toBeUndefined();
   const picture = await outlineIn(fake, page, note.imageId ?? '');
-  const left = Math.max(0, was.x - 80);
-  const top = Math.max(0, was.y - 80);
+  const { left, top } = cutAround(was, WINDOW);
   expect(Math.abs(picture.box.left - (was.x - left))).toBeLessThanOrEqual(5);
   expect(Math.abs(picture.box.top - (was.y - top))).toBeLessThanOrEqual(5);
   expect(Math.abs(picture.box.right - picture.box.left - was.width)).toBeLessThanOrEqual(8);
@@ -72,9 +75,10 @@ async function expectPictureOf(
       expect(Math.abs(value - (colour[i] ?? 0)), `inside ${inside}`).toBeLessThanOrEqual(40);
     }
   }
-  // The red line itself is there.
-  const [r = 0, g = 0] = picture.line;
-  expect(r - g, `line ${picture.line}`).toBeGreaterThan(30);
+  // The blue line itself is there.
+  for (const [i, value] of picture.line.entries()) {
+    expect(Math.abs(value - (LINE[i] ?? 0)), `line ${picture.line}`).toBeLessThanOrEqual(50);
+  }
   return note;
 }
 
@@ -89,7 +93,7 @@ async function boxOf(page: Page, selector: string) {
   return box;
 }
 
-test.use({ viewport: { width: 1000, height: 700 } });
+test.use({ viewport: WINDOW });
 
 test('a slideshow that moves on while the note is typed', async ({ fake, page }) => {
   await fake.open(HERO);
@@ -110,7 +114,7 @@ test('a slideshow that moves on while the note is typed', async ({ fake, page })
   const pin = page.getByRole('button', { name: /Note N1/ });
   await expect(pin).toBeVisible();
   await expect
-    .poll(async () => Math.abs(((await pin.boundingBox())?.x ?? 0) - (was.x + was.width - 13)))
+    .poll(async () => Math.abs(((await pin.boundingBox())?.x ?? 0) - was.x))
     .toBeLessThanOrEqual(2);
 });
 
@@ -302,8 +306,7 @@ for (const scale of [1.25, 2]) {
       await fake.write('Sharp.');
       const note = await fake.picture(1);
       const picture = await outlineIn(fake, page, note.imageId ?? '');
-      const left = Math.max(0, was.x - 80);
-      const top = Math.max(0, was.y - 80);
+      const { left, top } = cutAround(was, WINDOW);
       expect(Math.abs(picture.box.left - (was.x - left) * scale)).toBeLessThanOrEqual(8);
       expect(Math.abs(picture.box.top - (was.y - top) * scale)).toBeLessThanOrEqual(8);
       expect(

@@ -1,37 +1,15 @@
+import { isForNextBrief } from '../core/status';
+import { Icon } from '../ui/icons';
+import { Logo } from '../ui/logo';
 import { BriefView } from './brief';
 import { NoteView } from './note';
 import { NotesView, PageBoxForm } from './notes';
 import { ResultsView } from './results';
-import { ReviewView } from './review';
-import { ImportButton, SettingsView } from './settings';
-import { choose, data, message, show, view } from './state';
-import { StayOn } from './stay';
-
-function FirstRun() {
-  return (
-    <>
-      <h2>Point, write, hand over</h2>
-      <ol>
-        <li>Open your website and click the DOMNote icon. The page works as usual.</li>
-        <li>
-          Hold Alt+Shift (Option+Shift on a Mac) and click a part to write what should change.
-        </li>
-        <li>Make a brief here and paste it into your AI agent.</li>
-      </ol>
-      <p class="muted">Notes stay in this browser until you copy or save them.</p>
-      <div class="row">
-        <button
-          type="button"
-          class="primary"
-          onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL('sample.html') })}
-        >
-          Try it on a sample page
-        </button>
-        <ImportButton />
-      </div>
-    </>
-  );
-}
+import { ReviewView, TO_REVIEW } from './review';
+import { SettingsView } from './settings';
+import { FirstRun } from './start';
+import { choose, data, message, say, show, toast, type View, view } from './state';
+import { ThisPage } from './stay';
 
 function Screen() {
   const current = view.value;
@@ -42,7 +20,12 @@ function Screen() {
     case 'note':
       return <NoteView key={current.id} id={current.id} />;
     case 'brief':
-      return <BriefView key={project.id} />;
+      return (
+        <BriefView
+          key={`${project.id}${current.only ?? ''}`}
+          {...(current.only ? { only: current.only } : {})}
+        />
+      );
     case 'results':
       return (
         <ResultsView key={project.id} {...(current.briefId ? { briefId: current.briefId } : {})} />
@@ -56,68 +39,117 @@ function Screen() {
   }
 }
 
+/** The three steps of the work, left to right. */
+const TABS: { view: 'notes' | 'brief' | 'results'; text: string; at: View['name'][] }[] = [
+  { view: 'notes', text: 'Notes', at: ['notes', 'note'] },
+  { view: 'brief', text: 'Brief', at: ['brief'] },
+  { view: 'results', text: 'Check', at: ['results', 'review'] },
+];
+
+function Toast() {
+  const now = toast.value;
+  if (!now) return null;
+  const { undo } = now;
+  return (
+    <div class="toast" role="status">
+      <span>{now.text}</span>
+      {undo && (
+        <button
+          type="button"
+          class="btn"
+          onClick={() => {
+            toast.value = null;
+            void undo().catch(() => say('That could not be undone.'));
+          }}
+        >
+          <Icon name="undo" />
+          Undo
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function App() {
-  const { projects, project, notes, broken, tab } = data.value;
+  const { projects, project, notes, broken, loaded } = data.value;
+  const current = view.value.name;
+  if (!loaded && !message.value) return null;
+  const counts = {
+    notes: notes.length,
+    brief: notes.filter(isForNextBrief).length,
+    results: notes.filter((n) => TO_REVIEW.includes(n.status) || n.status === 'missed').length,
+  };
   return (
     <>
       <header class="top">
-        <div class="row spread" style={{ marginTop: 0 }}>
-          {projects.length > 1 ? (
-            <select
-              aria-label="Project"
-              value={project?.id}
-              onChange={(e) => choose(e.currentTarget.value)}
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <h1>{project?.name ?? 'DOMNote'}</h1>
-          )}
-          {project && (
-            <span class="muted">
-              {notes.length} {notes.length === 1 ? 'note' : 'notes'}
-            </span>
-          )}
+        <div class="bar">
+          <Logo size={22} />
+          <div class="name">
+            {projects.length > 1 ? (
+              <select
+                aria-label="Project"
+                value={project?.id}
+                onChange={(e) => choose(e.currentTarget.value)}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <h1>{project?.name ?? 'DOMNote'}</h1>
+            )}
+          </div>
+          <button
+            type="button"
+            class="btn quiet square"
+            aria-label="Settings"
+            title="Settings"
+            aria-pressed={current === 'settings'}
+            onClick={() => show({ name: current === 'settings' ? 'notes' : 'settings' })}
+          >
+            <Icon name="settings" />
+          </button>
         </div>
-        <nav class="row" aria-label="Sections">
-          {(['notes', 'results', 'settings'] as const).map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-current={view.value.name === name ? 'page' : undefined}
-              onClick={() => show({ name })}
-            >
-              {name[0]?.toUpperCase() + name.slice(1)}
-            </button>
-          ))}
-        </nav>
+        {project && (
+          <nav class="tabs" aria-label="Steps">
+            {TABS.map((tab) => (
+              <button
+                key={tab.view}
+                type="button"
+                aria-current={tab.at.includes(current) ? 'page' : undefined}
+                onClick={() => show({ name: tab.view })}
+              >
+                {tab.text}
+                {counts[tab.view] > 0 && (
+                  <span class={`count ${tab.view === 'results' ? 'hot' : ''}`}>
+                    {counts[tab.view]}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
       <main>
-        {tab?.problem && (
-          <p class="warn" role="alert">
-            {tab.problem}
-          </p>
-        )}
         {broken > 0 && (
-          <p class="warn" role="alert">
+          <p class="say bad" role="alert">
             {broken} {broken === 1 ? 'note' : 'notes'} could not be read and{' '}
             {broken === 1 ? 'is' : 'are'} not listed.
           </p>
         )}
         {message.value && (
-          <p class="warn" role="status">
+          <p class="say" role="alert">
             {message.value}
           </p>
         )}
-        {/* Outside the screens: it is needed before the first note, and on any of them. */}
-        <StayOn />
+        {/* Outside the screens: a note being written on the page can be finished from any. */}
         <PageBoxForm />
+        {['notes', 'note'].includes(current) && <ThisPage />}
         <Screen />
       </main>
+      <Toast />
     </>
   );
 }

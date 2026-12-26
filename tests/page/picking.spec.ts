@@ -9,7 +9,7 @@ test('a click makes an element note, and the page does not get the click', async
 }) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator(`${pro} .buy`).click();
-  await expect(fake.box).toContainText('"Buy" button');
+  await expect(fake.box).toContainText('BuyButton');
   await fake.box.getByRole('button', { name: 'All 3 like this' }).click();
   await fake.box.getByRole('textbox').fill('Make this button bigger on phones.');
   await fake.box.getByRole('textbox').press('Control+Enter');
@@ -44,7 +44,7 @@ test('shift-click picks several elements', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.getByRole('heading', { name: 'Basic' }).click();
   await page.getByRole('heading', { name: 'Team' }).click({ modifiers: ['Shift'] });
-  await expect(fake.box).toContainText('2 elements');
+  await expect(fake.box).toContainText('2 parts');
   await fake.write('Make these the same size.');
   const note = await fake.note(1);
   expect(note.target).toBe('elements');
@@ -122,10 +122,13 @@ test('arrow up and down change the pick', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator(`${pro} .buy`).click();
   await fake.box.getByRole('textbox').press('ArrowUp');
-  await expect(fake.box.locator('header strong')).toHaveText('"Pro" card');
+  await expect(fake.box.locator('header strong')).toHaveText('Pro');
   await fake.box.getByRole('textbox').press('ArrowDown');
-  await expect(fake.box.locator('header strong')).toHaveText('"Buy" button');
-  await fake.box.getByRole('button', { name: 'Pick the box around it' }).click();
+  await expect(fake.box.locator('header strong')).toHaveText('Buy');
+  await fake.box
+    .getByRole('navigation', { name: 'Which box is meant' })
+    .getByRole('button', { name: 'Card' })
+    .click();
   await fake.write('This card.');
   expect((await fake.note(1)).places[0]?.tag).toBe('article');
 });
@@ -203,7 +206,7 @@ test('a written remark survives a click elsewhere and a reload', async ({ fake, 
   await page.reload();
   await fake.start();
   await expect(fake.box.getByRole('textbox')).toHaveValue('Half written');
-  await expect(fake.box.locator('header strong')).toHaveText('"Buy" button');
+  await expect(fake.box.locator('header strong')).toHaveText('Buy');
   await fake.box.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => fake.local.size).toBe(0);
 });

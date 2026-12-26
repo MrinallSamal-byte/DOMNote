@@ -7,7 +7,6 @@ import { cleanText, cleanUrl, hidePaths } from '../core/clean';
 import {
   draftReplySchema,
   helloReplySchema,
-  type MeasureReply,
   type OkReply,
   type OverlayMessage,
   okReplySchema,
@@ -18,14 +17,17 @@ import { isDevAddress, originOf, routeKey } from '../core/project';
 import type { Note, NoteDraft, Place, Rect, Source, StyleProperty } from '../core/schema';
 import { LIMITS, styleChangeSchema } from '../core/schema';
 import {
-  holdLabel,
+  holdNames,
   isHolding,
   type Modifiers,
   readSettings,
   type Settings,
 } from '../core/settings';
 import { componentOf } from '../core/source-frames';
+import { KIND_WORDS_SHORT } from '../ui/words';
+import { elementsIn } from './area';
 import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
+import { Dock } from './dock';
 import {
   allRoots,
   frameDocument,
@@ -35,19 +37,19 @@ import {
   shadowOf,
   viewportRect,
 } from './dom';
-import { fingerprint, labelOf, similarTo, visibleText } from './fingerprint';
-import { isMasked, maskRects, maskSelector } from './mask';
-import { type Draft, NoteBox } from './notebox';
-import { type PickMode, startPicker } from './picker';
+import { classWord, fingerprint, labelOf, similarTo, visibleText } from './fingerprint';
+import { Marks, type Outline, type Tag } from './marks';
+import { isMasked, maskSelector } from './mask';
+import { type Crumb, type Draft, NoteBox, type Shot } from './notebox';
+import { type Picker, type PickMode, startPicker } from './picker';
+import { createPictures } from './pictures';
 import { type Pin, Pins } from './pins';
 import { createPreview, currentValues, onlyText } from './preview';
 import { px } from './px';
 import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
 import { CSS_TEXT } from './styles';
 import { editableText, editorStyle } from './text-edit';
-import { contentMark, isCovered, visibleRect } from './visible';
-
-type Outline = { x: number; y: number; width: number; height: number; kind: string };
+import { isCovered, visibleRect } from './visible';
 
 type BoxState = {
   id: string;
@@ -70,6 +72,7 @@ type BoxState = {
   adding: boolean;
   /** The controls for trying values on the page are open. */
   trying: boolean;
+  shot: Shot;
   /** The page is shown as it was, to compare. */
   before: boolean;
   /** What could be tried, as it was at the pick. */
@@ -93,10 +96,10 @@ type View = {
   box: BoxState | null;
   editor: Editor | null;
   outlines: Outline[];
-  tag: { text: string; x: number; y: number } | null;
+  tag: Tag | null;
   pins: Pin[];
   openPin: number | null;
-  toast: string | null;
+  toast: { text: string; act?: { name: string; run: () => void } } | null;
   flash: Outline | null;
   /** Over frames of other sites, so that they can be picked at all. */
   covers: { element: Element; x: number; y: number; width: number; height: number }[];
@@ -105,14 +108,6 @@ type View = {
   stale: boolean;
   /** The keys that switch picking on are down. */
   held: boolean;
-};
-
-/** What a picture still to be taken is of, and what each part of it showed at the pick. */
-type Waiting = {
-  elements: Element[];
-  marks: string[];
-  range?: Range | undefined;
-  area?: Rect | undefined;
 };
 
 const START: View = {
@@ -132,8 +127,10 @@ const START: View = {
   held: false,
 };
 
-const BOX_WIDTH = 320;
-const MAX_AREA_PLACES = 8;
+const MAC = /Mac/.test(navigator.platform);
+
+const fromBase64 = (data: string): Uint8Array =>
+  Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
 export function createOverlay() {
   // Not randomUUID: that is missing on plain http sites other than localhost.
@@ -147,7 +144,7 @@ export function createOverlay() {
   let host: HTMLElement | null = null;
   let shadow: ShadowRoot | null = null;
   let layer: HTMLElement | null = null;
-  let picker: ReturnType<typeof startPicker> | null = null;
+  let picker: Picker | null = null;
   let observer: MutationObserver | null = null;
   let timers: number[] = [];
 
@@ -157,12 +154,17 @@ export function createOverlay() {
   let notes: Note[] = [];
   let extraMasks: string[] = [];
   let devOrigins: string[] = [];
-  const waiting = new Map<string, Waiting>();
   let shots = 0;
   const found = new Map<string, Found>();
   let boxes = 0;
   let hover: Element | null = null;
   let hoverChain: Element[] = [];
+  /** The highlight was moved with the arrow keys, so it wins over the mouse. */
+  let steered = false;
+  /** Words selected before picking came on. A click on them notes them. */
+  let words: Range | null = null;
+  /** One of the boxes around the picked part, while the mouse is on its name. */
+  let hint: Element | null = null;
   let lastRoute = routeKey(location.href);
   let attachRun = 0;
   let attachTimer: number | undefined;
@@ -181,11 +183,23 @@ export function createOverlay() {
   const isDev = () => isDevAddress(location.href, devOrigins);
   const mask = () => maskSelector(extraMasks);
 
-  function toast(text: string) {
-    set({ toast: text });
+  function toast(text: string, act?: { name: string; run: () => void }) {
+    set({ toast: { text, ...(act ? { act } : {}) } });
     clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => set({ toast: null }), 4000);
+    toastTimer = window.setTimeout(() => set({ toast: null }), act ? 7000 : 4000);
   }
+
+  const pictures = createPictures({
+    host: () => host,
+    masks: () => extraMasks,
+    note: (id) => notes.find((n) => n.id === id),
+    found: (id) => found.get(id)?.element ?? null,
+    frozen: () => view.value.frozen,
+    preview: {
+      hide: () => preview.compare(true),
+      back: () => preview.compare(view.value.box?.before ?? false),
+    },
+  });
 
   // ---- The layer ----
 
@@ -261,6 +275,10 @@ export function createOverlay() {
       area: onArea,
       key: onKey,
       scrolled: scheduleRedraw,
+      selected: (range) => {
+        words = range;
+        scheduleRedraw();
+      },
     });
 
     observer = new MutationObserver((records) => {
@@ -272,12 +290,15 @@ export function createOverlay() {
         )
       )
         return;
+      scheduleRedraw();
+      // Scripts that move things write a style on every frame. That changes where an element
+      // is, not which one it is, so the costly steps are left out.
+      if (records.every((r) => r.type === 'attributes' && r.attributeName === 'style')) return;
       placeHost();
       if (records.some((r) => r.type === 'attributes' && r.attributeName === 'open')) raise();
       picker?.rescan();
       checkRoute();
       scheduleAttach();
-      scheduleRedraw();
     });
     // A frame that finishes loading changes nothing in the document, yet may need a cover.
     document.addEventListener('load', scheduleRedraw, true);
@@ -344,7 +365,7 @@ export function createOverlay() {
       }),
     );
     const kept = settings.keepPicking;
-    settings = { hold: reply.hold, keepPicking: reply.keepPicking };
+    settings = { hold: reply.hold, keepPicking: reply.keepPicking, dock: reply.dock };
     if (kept !== settings.keepPicking) setMode(settings.keepPicking ? 'element' : 'idle');
     notes = reply.notes;
     extraMasks = reply.extraMasks;
@@ -412,7 +433,7 @@ export function createOverlay() {
     let pageNotes = 0;
     for (const note of notes) {
       if (note.places.length === 0) {
-        out.push({ note, state: 'attached', x: 8 + 30 * pageNotes++, y: 8 });
+        out.push({ note, state: 'attached', x: 8 + 40 * pageNotes++, y: 8 });
         continue;
       }
       const at = found.get(note.id);
@@ -423,8 +444,9 @@ export function createOverlay() {
       out.push({
         note,
         state: at.state,
-        x: Math.max(2, Math.min(rect.right - 13, innerWidth - 34)),
-        y: Math.max(2, Math.min(rect.top - 13, innerHeight - 30)),
+        // On the top left corner, standing on the edge, so that it covers little of the part.
+        x: Math.max(3, Math.min(rect.left, innerWidth - 40)),
+        y: Math.max(3, Math.min(rect.top - 20, innerHeight - 30)),
       });
     }
     return out;
@@ -452,6 +474,7 @@ export function createOverlay() {
   let drawn = '';
   function follow() {
     const { box, pins: shown } = view.value;
+    if (!box) picker?.look();
     const tracked = box ? box.elements : picking() === 'element' && hover ? [hover] : [];
     const moving = [...found.values()].flatMap((f) => (f.element ? [f.element] : []));
     if (!tracked.length && !shown.length && !moving.length) return;
@@ -471,9 +494,10 @@ export function createOverlay() {
     const { box } = view.value;
     const mode = picking();
     const outlines: Outline[] = [];
-    let tag: View['tag'] = null;
+    let tag: Tag | null = null;
     if (box) {
-      if (box.range) outlines.push(outlineOf(box.range, 'selected'));
+      const kind = `selected ${box.draft.kind}`;
+      if (box.range) outlines.push(outlineOf(box.range, kind));
       else if (box.area) {
         outlines.push({
           x: box.area.x - scrollX,
@@ -483,7 +507,17 @@ export function createOverlay() {
           kind: 'area',
         });
       } else if (box.target !== 'page') {
-        for (const el of box.elements) if (el.isConnected) outlines.push(outlineOf(el, 'selected'));
+        // The others it will be done to as well.
+        if (box.draft.appliesTo === 'all-similar' && box.elements[0]) {
+          for (const el of similarTo(box.elements[0]).all.slice(0, 80)) {
+            if (!box.elements.includes(el)) outlines.push(outlineOf(el, 'also'));
+          }
+        }
+        for (const el of box.elements) if (el.isConnected) outlines.push(outlineOf(el, kind));
+      }
+      if (hint?.isConnected) outlines.push(outlineOf(hint, 'hover'));
+      if (box.adding && hover?.isConnected && !box.elements.includes(hover)) {
+        outlines.push(outlineOf(hover, 'hover'));
       }
     } else if (mode === 'element' && hover?.isConnected) {
       const outline = outlineOf(hover, 'hover');
@@ -491,10 +525,15 @@ export function createOverlay() {
       const component = componentFor(hover);
       const size = `${Math.round(outline.width)}×${Math.round(outline.height)}`;
       tag = {
-        text: [labelOf(hover, mask()), component, size].filter(Boolean).join(' · '),
-        x: Math.max(0, outline.x),
-        y: outline.y > 24 ? outline.y - 22 : outline.y + outline.height + 4,
+        label: labelOf(hover, mask()),
+        more: component ? [component, size] : [size],
+        at: outline,
       };
+    }
+    if (words && !box && mode === 'element') {
+      const at = outlineOf(words, 'selected');
+      outlines.push(at);
+      if (!hover) tag = { label: 'Click the selected words to note them', more: [], at };
     }
     set({ outlines, tag, pins: pins(), covers: covers() });
   }
@@ -561,11 +600,13 @@ export function createOverlay() {
   }
 
   function onHover(element: Element | null) {
-    if (view.value.box || element === hover) return;
-    // A hover chosen with the arrow keys stays until the mouse leaves it.
-    if (element && hoverChain.length && hover?.contains(element)) return;
+    const { box } = view.value;
+    if ((box && !box.adding) || element === hover) return;
+    // A highlight moved with the arrow keys stays until the mouse leaves it.
+    if (element && steered && hover?.isConnected && hover.contains(element)) return;
     hover = element;
     hoverChain = [];
+    steered = false;
     scheduleRedraw();
   }
 
@@ -614,14 +655,26 @@ export function createOverlay() {
    */
   function readNow(elements: Element[], range?: Range, area?: Rect): Picked {
     const shot = `${channel}-${++shots}`;
-    waiting.set(shot, { elements, marks: elements.map(contentMark), range, area });
-    conceal(true);
+    const taken = pictures.expect(shot, elements, range, area);
     void send({ type: 'shot/request', noteId: shot, which: 'pick' })
-      .catch(() => undefined)
-      .finally(() => {
-        waiting.delete(shot);
-        conceal(false);
-      });
+      .then((raw) => {
+        const reply = okReplySchema.safeParse(raw);
+        const picture = reply.success ? reply.data.picture : undefined;
+        const why = reply.success ? reply.data.error : undefined;
+        setShot(
+          shot,
+          picture
+            ? {
+                state: 'there',
+                type: picture.type,
+                bytes: fromBase64(picture.data),
+                mark: picture.mark,
+              }
+            : { state: 'none', why: why ?? 'The picture could not be taken.' },
+        );
+      })
+      .catch(() => setShot(shot, { state: 'none', why: 'The picture could not be taken.' }))
+      .finally(taken);
     return {
       page: pageNow(),
       screen: {
@@ -634,6 +687,21 @@ export function createOverlay() {
     };
   }
 
+  /** Shows a picture in the box it was taken for, if that is still open. */
+  function setShot(name: string, shot: Shot) {
+    const { box } = view.value;
+    if (box?.picked.shot === name) set({ box: { ...box, shot } });
+  }
+
+  /** Once more, of what is picked now. What the note says about the page stays as it was. */
+  function retake() {
+    const { box } = view.value;
+    if (!box) return;
+    discard(box);
+    const { shot } = readNow(box.elements, box.range, box.area);
+    set({ box: { ...box, shot: { state: 'wait' }, picked: { ...box.picked, shot } } });
+  }
+
   const discard = (box: BoxState | null) => {
     if (box) quietly({ type: 'shot/discard', shot: box.picked.shot });
   };
@@ -643,8 +711,10 @@ export function createOverlay() {
     preview.clear();
     const only = next.target === 'element' ? next.elements[0] : undefined;
     const words = only && !isMasked(only, mask()) ? onlyText(only)?.nodeValue : undefined;
+    hint = null;
     const box: BoxState = {
       id: `${channel}-${++boxes}`,
+      shot: { state: 'wait' },
       picked: readNow(next.elements, next.range, next.area),
       places: next.elements.map((el) => fingerprint(el, extraMasks)),
       chain: [],
@@ -681,8 +751,11 @@ export function createOverlay() {
     });
   }
 
-  function onPick(element: Element, add: boolean) {
+  function onPick(hit: Element, add: boolean) {
     const { box, repin } = view.value;
+    // What is highlighted is what is picked.
+    const element = steered && !box && hover?.isConnected && hover.contains(hit) ? hover : hit;
+    steered = false;
     if (repin) {
       void pinAgain(repin, element);
       return;
@@ -702,6 +775,7 @@ export function createOverlay() {
             // Values are tried on one element only.
             ...(elements.length > 1 ? { draft, trying: false } : {}),
             picked: readNow(elements),
+            shot: { state: 'wait' },
             target: elements.length > 1 ? 'elements' : 'element',
             elements,
             places: elements.map((el) => fingerprint(el, extraMasks)),
@@ -809,34 +883,6 @@ export function createOverlay() {
     });
   }
 
-  /** The largest elements at least 60% inside the area, and their closest shared parent. */
-  function elementsIn(area: Rect): { parent: Element | null; inside: Element[] } {
-    const chosen: { el: Element; size: number }[] = [];
-    const taken = new Set<Element>();
-    for (const el of document.body.querySelectorAll('*')) {
-      if (el.localName === HOST_TAG || (el.parentElement && taken.has(el.parentElement))) {
-        taken.add(el);
-        continue;
-      }
-      const r = el.getBoundingClientRect();
-      const size = r.width * r.height;
-      if (size < 16) continue;
-      const w = Math.min(r.right, area.x + area.width) - Math.max(r.left, area.x);
-      const h = Math.min(r.bottom, area.y + area.height) - Math.max(r.top, area.y);
-      if (w <= 0 || h <= 0 || (w * h) / size < 0.6) continue;
-      chosen.push({ el, size });
-      taken.add(el);
-    }
-    const inside = chosen
-      .sort((a, b) => b.size - a.size)
-      .slice(0, MAX_AREA_PLACES)
-      .map((c) => c.el);
-    const middle = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
-    let parent: Element | null = inside[0] ? parentOf(inside[0]) : middle;
-    while (parent && !inside.every((el) => parent?.contains(el))) parent = parent.parentElement;
-    return { parent: parent ?? document.body, inside };
-  }
-
   function openPage() {
     const { box } = view.value;
     if (box && boxIsBusy(box)) return;
@@ -866,8 +912,102 @@ export function createOverlay() {
       hover = next;
       hoverChain = [];
     }
+    steered = true;
     hover?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     redraw();
+  }
+
+  /**
+   * The next box out that looks different. Wrappers of the same size are passed over: the
+   * highlight would not move, and the step would seem not to work.
+   */
+  function outerOf(element: Element): Element | null {
+    const was = viewportRect(element);
+    let next = parentOf(element);
+    while (next && next !== document.body && next !== document.documentElement) {
+      const r = viewportRect(next);
+      const same = (a: number, b: number) => Math.abs(a - b) < 2;
+      if (
+        !(
+          same(r.x, was.x) &&
+          same(r.y, was.y) &&
+          same(r.width, was.width) &&
+          same(r.height, was.height)
+        )
+      ) {
+        return next;
+      }
+      next = parentOf(next);
+    }
+    return null;
+  }
+
+  /** The note goes over to another box, with what was typed. */
+  function moveTo(box: BoxState, next: Element, chain: Element[]) {
+    // Another box starts its trials afresh.
+    discard(box);
+    preview.clear();
+    hint = null;
+    const { textEdit: _words, tried: _tried, ...draft } = box.draft;
+    const picked = readNow([next]);
+    const words = isMasked(next, mask()) ? undefined : onlyText(next)?.nodeValue;
+    set({
+      box: {
+        ...box,
+        draft,
+        picked,
+        shot: { state: 'wait' },
+        elements: [next],
+        places: [fingerprint(next, extraMasks)],
+        current: currentValues(next),
+        words: words ? cleanText(words, 2000) : undefined,
+        chain,
+      },
+    });
+    redraw();
+    reportBox();
+    keepTyping();
+  }
+
+  const crumbName = (element: Element): string =>
+    componentFor(element) ||
+    (/^(div|span)$/.test(element.localName) && classWord(element)) ||
+    (KIND_WORDS_SHORT[element.localName] ??
+      (/^h[1-6]$/.test(element.localName) ? 'Heading' : element.localName));
+
+  /** Up to three boxes around the picked one, itself, and those stepped up from. */
+  function crumbsOf(box: BoxState): Crumb[] {
+    const current = box.elements[0];
+    if (box.target !== 'element' || !current?.isConnected) return [];
+    const point = (element: Element) => (on: boolean) => {
+      hint = on ? element : hint === element ? null : hint;
+      scheduleRedraw();
+    };
+    const crumbs: Crumb[] = [
+      { name: crumbName(current), here: true, pick: () => undefined, point: () => undefined },
+    ];
+    let below = [...box.chain, current];
+    for (let el = outerOf(current); el && crumbs.length < 4; el = outerOf(el)) {
+      const [target, chain] = [el, below];
+      crumbs.unshift({
+        name: crumbName(target),
+        here: false,
+        pick: () => moveTo(box, target, chain),
+        point: point(target),
+      });
+      below = [...below, target];
+    }
+    for (let i = box.chain.length - 1; i >= 0 && crumbs.length < 6; i--) {
+      const target = box.chain[i];
+      if (!target?.isConnected) break;
+      crumbs.push({
+        name: crumbName(target),
+        here: false,
+        pick: () => moveTo(box, target, box.chain.slice(0, i)),
+        point: point(target),
+      });
+    }
+    return crumbs;
   }
 
   function step(direction: 'up' | 'down') {
@@ -876,39 +1016,20 @@ export function createOverlay() {
       if (box.target !== 'element') return;
       const current = box.elements[0];
       const next =
-        direction === 'up' ? current && parentOf(current) : box.chain[box.chain.length - 1];
-      if (!current || !next || next === document.documentElement) return;
-      const chain = direction === 'up' ? [...box.chain, current] : box.chain.slice(0, -1);
-      // Stepping to another box starts its trials afresh.
-      discard(box);
-      preview.clear();
-      const { textEdit: _words, tried: _tried, ...draft } = box.draft;
-      const picked = readNow([next]);
-      const words = isMasked(next, mask()) ? undefined : onlyText(next)?.nodeValue;
-      set({
-        box: {
-          ...box,
-          draft,
-          picked,
-          elements: [next],
-          places: [fingerprint(next, extraMasks)],
-          current: currentValues(next),
-          words: words ? cleanText(words, 2000) : undefined,
-          chain,
-        },
-      });
-      redraw();
-      reportBox();
+        direction === 'up' ? current && outerOf(current) : box.chain[box.chain.length - 1];
+      if (!current || !next) return;
+      moveTo(box, next, direction === 'up' ? [...box.chain, current] : box.chain.slice(0, -1));
       return;
     }
     if (!hover) return;
     const next =
       direction === 'up'
-        ? parentOf(hover)
+        ? outerOf(hover)
         : (hoverChain.pop() ?? [...hover.children].find(shown) ?? null);
     if (!next || next === document.documentElement || next === document.body) return;
     if (direction === 'up') hoverChain.push(hover);
     hover = next;
+    steered = true;
     redraw();
   }
 
@@ -987,14 +1108,32 @@ export function createOverlay() {
     return true;
   }
 
+  // What the freeze stopped. Only that moves again: an animation that had ended would
+  // otherwise play a second time, and one the page had paused would start.
+  let halted: (() => void)[] = [];
+
   function freeze(on: boolean) {
+    if (on === view.value.frozen) return;
     set({ frozen: on });
-    for (const animation of document.getAnimations()) {
-      if (on) animation.pause();
-      else animation.play();
+    if (on) {
+      halted = document
+        .getAnimations()
+        .filter((animation) => animation.playState === 'running')
+        .map((animation) => {
+          animation.pause();
+          return () => animation.play();
+        });
+      for (const video of document.querySelectorAll('video')) {
+        if (video.paused) continue;
+        video.pause();
+        halted.push(() => void video.play().catch(() => undefined));
+      }
+      toast('The page is frozen. Unfreeze it from the toolbar.');
+    } else {
+      for (const go of halted) go();
+      halted = [];
+      set({ toast: null });
     }
-    if (on) toast('The page is frozen. Unfreeze it from the toolbar.');
-    else set({ toast: null });
   }
 
   // ---- The note box ----
@@ -1027,6 +1166,7 @@ export function createOverlay() {
       ...(box.draft.tried?.length ? { tried: box.draft.tried } : {}),
       target: box.target === 'page' ? box.draft.scope : 'element',
       selector: box.places[0]?.selector ?? '',
+      label: box.places[0]?.label ?? '',
     };
   }
 
@@ -1058,7 +1198,9 @@ export function createOverlay() {
       });
       return;
     }
-    const element = queryDeep(typing.selector)[0];
+    // The same address in the page can hold something else after a reload.
+    const at = queryDeep(typing.selector)[0];
+    const element = at && (!typing.label || labelOf(at, mask()) === typing.label) ? at : undefined;
     if (element) openBox({ target: 'element', elements: [element], draft });
     else {
       openBox({
@@ -1066,7 +1208,8 @@ export function createOverlay() {
         elements: [],
         places: [],
         draft,
-        message: 'The element you were writing about is not here now.',
+        message:
+          'The part you were writing about is not here now, so this notes the whole page. To note a part, copy your text and pick it again.',
       });
     }
   }
@@ -1146,8 +1289,23 @@ export function createOverlay() {
     set({ box: null, outlines: [], tag: null });
     reportBox();
     redraw();
-    toast(`Saved N${note.number}`);
+    toast(`N${note.number} saved`, { name: 'Undo', run: () => void undoSave(note) });
     void lookUp(note.id, note.places, box.picked.answers);
+  }
+
+  /** Takes a note back that has only just been saved. */
+  async function undoSave(note: Note) {
+    const reply = okReplySchema.safeParse(
+      await send({ type: 'note/undo', id: note.id }).catch(() => null),
+    );
+    if (!reply.success || !reply.data.ok) {
+      toast(`N${note.number} could not be taken back. Delete it in the side panel.`);
+      return;
+    }
+    notes = notes.filter((n) => n.id !== note.id);
+    found.delete(note.id);
+    redraw();
+    toast(`N${note.number} taken back`);
   }
 
   /** Runs after saving and never holds it up. */
@@ -1198,126 +1356,6 @@ export function createOverlay() {
   function repick(noteId: string) {
     set({ repin: noteId, openPin: null, box: null });
     setMode('element');
-    toast('Click the right element.');
-  }
-
-  // ---- Pictures ----
-
-  /** What a picture should outline now, or why there is nothing right to outline. */
-  function shotRect(key: string, which: 'pick' | 'now'): Rect | string {
-    const window_ = { x: 0, y: 0, width: innerWidth, height: innerHeight };
-    let elements: Element[];
-    if (which === 'pick') {
-      const entry = waiting.get(key);
-      if (!entry) return 'The element was not on the page any more.';
-      if (entry.elements.some((el, i) => !el.isConnected || contentMark(el) !== entry.marks[i])) {
-        return 'The page changed what was there before the picture was taken.';
-      }
-      if (entry.area) {
-        const { area } = entry;
-        return { ...area, x: area.x - scrollX, y: area.y - scrollY };
-      }
-      if (entry.range?.startContainer.isConnected) return viewportRect(entry.range);
-      elements = entry.elements;
-      if (!elements.length) return window_;
-    } else {
-      const note = notes.find((n) => n.id === key);
-      if (note?.target === 'page' || note?.target === 'site') return window_;
-      const element = found.get(key)?.element;
-      elements = element ? [element] : [];
-    }
-    const rects = elements.flatMap((el) => {
-      const rect = visibleRect(el);
-      return rect && !isCovered(el, rect) ? [rect] : [];
-    });
-    if (!rects.length) return 'It was out of view or hidden when the picture was taken.';
-    const x = Math.min(...rects.map((r) => r.left));
-    const y = Math.min(...rects.map((r) => r.top));
-    return {
-      x,
-      y,
-      width: Math.max(...rects.map((r) => r.right)) - x,
-      height: Math.max(...rects.map((r) => r.bottom)) - y,
-    };
-  }
-
-  /** Two frames, so the browser has painted without our own parts. */
-  const painted = () =>
-    new Promise<void>((resolve) => {
-      const fallback = setTimeout(resolve, 200);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          clearTimeout(fallback);
-          resolve();
-        }),
-      );
-    });
-
-  let revealTimer: number | undefined;
-
-  /**
-   * Makes our own parts see-through for a picture. Not `visibility`, which would take the
-   * keyboard away from the note box.
-   */
-  function conceal(on: boolean) {
-    clearTimeout(revealTimer);
-    host?.style.setProperty('opacity', on ? '0' : '1', 'important');
-    // Never stay unseen if the picture's reply is lost.
-    if (on) revealTimer = window.setTimeout(() => conceal(false), 3000);
-  }
-
-  let stilled: Animation[] = [];
-
-  /** Holds the page's own animations still while it is measured and pictured. */
-  function still(on: boolean) {
-    if (on) {
-      stilled = document.getAnimations().filter((a) => a.playState === 'running');
-      for (const animation of stilled) animation.pause();
-    } else {
-      for (const animation of stilled) if (!view.value.frozen) animation.play();
-      stilled = [];
-    }
-  }
-
-  async function measure(
-    key: string,
-    which: 'pick' | 'now',
-    after: boolean,
-  ): Promise<MeasureReply> {
-    if (!after) {
-      conceal(true);
-      still(true);
-      preview.compare(true);
-      await painted();
-    }
-    const rect = shotRect(key, which);
-    // While two fingers have zoomed in, the picture shows only that part of the window.
-    const zoom = window.visualViewport;
-    const zoomed = zoom && zoom.scale > 1.01 ? zoom : null;
-    const shift = (r: Rect) => ({
-      x: r.x - (zoomed?.offsetLeft ?? 0),
-      y: r.y - (zoomed?.offsetTop ?? 0),
-      width: r.width,
-      height: r.height,
-    });
-    const reply: MeasureReply =
-      typeof rect === 'string'
-        ? { ok: false, error: rect }
-        : {
-            ok: true,
-            viewport: {
-              width: zoomed?.width ?? innerWidth,
-              height: zoomed?.height ?? innerHeight,
-            },
-            rect: shift(rect),
-            hide: maskRects(extraMasks).slice(0, 2000).map(shift),
-          };
-    if (after || !reply.ok) {
-      still(false);
-      conceal(false);
-      preview.compare(view.value.box?.before ?? false);
-    }
-    return reply;
   }
 
   // ---- Going to a note ----
@@ -1340,7 +1378,7 @@ export function createOverlay() {
       return { ok: false, error };
     }
     at?.element?.scrollIntoView({ block: 'center', inline: 'nearest' });
-    await painted();
+    await pictures.painted();
     let result: OkReply = { ok: true };
     if (takeNow && at?.state === 'maybe') {
       // A picture of what may be another element would pass for proof of the change.
@@ -1350,6 +1388,9 @@ export function createOverlay() {
     } else if (takeNow) {
       result = okReplySchema.parse(await send({ type: 'shot/request', noteId, which: 'now' }));
       if (!result.ok) toast(result.error ?? 'No new picture was taken.');
+    } else if (!note.imageId && note.status === 'open' && at?.state !== 'maybe') {
+      // It has none yet, and here is the chance to take it.
+      await send({ type: 'shot/request', noteId, which: 'before' }).catch(() => undefined);
     }
     if (at?.element) {
       set({ flash: outlineOf(at.element, 'flash') });
@@ -1367,7 +1408,7 @@ export function createOverlay() {
       return { ok: true };
     }
     if (message.type === 'shot/measure' || message.type === 'shot/after') {
-      return measure(message.noteId, message.which, message.type === 'shot/after');
+      return pictures.measure(message.noteId, message.which, message.type === 'shot/after');
     }
     const fresh = !host;
     if (fresh && message.type === 'overlay/refresh') return { ok: false };
@@ -1404,12 +1445,16 @@ export function createOverlay() {
   function titleOf(box: BoxState): string {
     if (box.target === 'page') return box.draft.scope === 'site' ? 'Whole site' : 'Whole page';
     if (box.target === 'area') return 'An area';
-    if (box.target === 'text') return `Text “${box.places[0]?.quote?.text ?? ''}”`;
-    if (box.target === 'elements') return `${box.elements.length} elements`;
+    if (box.target === 'text') return `"${box.places[0]?.quote?.text ?? ''}" selected words`;
+    if (box.target === 'elements') return `${box.elements.length} parts`;
     return box.places[0]?.label ?? 'Element';
   }
 
-  function boxPosition(box: BoxState): { left: number; top: number } {
+  function boxPosition(
+    box: BoxState,
+    width: number,
+    height: number,
+  ): { left: number; top: number } {
     const first = box.elements[0];
     const rect = box.area
       ? new DOMRect(box.area.x - scrollX, box.area.y - scrollY, box.area.width, box.area.height)
@@ -1418,79 +1463,25 @@ export function createOverlay() {
         : first?.isConnected
           ? viewportRect(first)
           : null;
-    const height = Math.min(380, innerHeight - 16);
     if (box.trying && innerWidth <= 700) return { left: 8, top: innerHeight };
     if (!rect || box.target === 'page') {
       return {
-        left: Math.max(8, (innerWidth - BOX_WIDTH) / 2),
+        left: Math.max(8, (innerWidth - width) / 2),
         top: Math.max(8, (innerHeight - height) / 3),
       };
     }
     const right = rect.right + 12;
-    const left = rect.left - BOX_WIDTH - 12;
+    const left = rect.left - width - 12;
     const x =
-      right + BOX_WIDTH <= innerWidth - 8
+      right + width <= innerWidth - 8
         ? right
         : left >= 8
           ? left
-          : Math.min(rect.left, innerWidth - BOX_WIDTH - 8);
+          : Math.min(rect.left, innerWidth - width - 8);
     const beside = x === right || x === left;
     const below = rect.bottom + 12;
     const y = beside ? rect.top : below + height <= innerHeight ? below : rect.top - height - 12;
     return { left: Math.max(8, x), top: Math.max(8, Math.min(y, innerHeight - height - 8)) };
-  }
-
-  function Toolbar() {
-    const { mode, frozen, held } = view.value;
-    const button = (text: string, label: string, pressed: boolean, act: () => void) => (
-      <button
-        type="button"
-        aria-pressed={pressed}
-        title={label}
-        // Only the close button needs a name besides what it shows.
-        aria-label={text === '×' ? label : undefined}
-        onClick={(e) => e.isTrusted && act()}
-      >
-        {text}
-      </button>
-    );
-    const unfreeze =
-      frozen && button('Unfreeze', 'Let the page move again', false, () => freeze(false));
-    if (mode === 'idle') {
-      const keys = holdLabel(settings.hold, /Mac/.test(navigator.platform));
-      return (
-        <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
-          <span class="keys">
-            {held ? (
-              'Click to note. Let go to stop.'
-            ) : (
-              <>
-                Hold {keys}
-                <span class="more"> to pick</span>
-              </>
-            )}
-          </span>
-          {button('Keep picking', 'Pick without holding keys', false, () => setMode('element'))}
-          {button('Page', 'Note the whole page', false, openPage)}
-          {unfreeze}
-          {button('×', 'Hide DOMNote on this page', false, () => unmount(true))}
-        </div>
-      );
-    }
-    return (
-      <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
-        {button('Element', 'Note an element (E)', mode === 'element', () => setMode('element'))}
-        {button('Text', 'Note selected words (T)', mode === 'text', () => setMode('text'))}
-        {button('Area', 'Note an area (A)', mode === 'area', () => setMode('area'))}
-        {button('Page', 'Note the whole page (P)', false, openPage)}
-        {unfreeze}
-        {button('Done', 'Stop picking (Esc)', false, () => {
-          if (view.value.box && !boxIsBusy(view.value.box)) closeBox();
-          setMode('idle');
-        })}
-        <span class="hint">{frozen ? 'Page frozen' : 'Hold Alt to use the page'}</span>
-      </div>
-    );
   }
 
   /** The controls for trying values, for a note on one element. */
@@ -1548,7 +1539,7 @@ export function createOverlay() {
     const state = view.value;
     if (state.stale) {
       return (
-        <div class="panel toast" role="alert">
+        <div class="panel toast low plain" role="alert">
           DOMNote was updated. Reload this page to go on.
         </div>
       );
@@ -1556,18 +1547,8 @@ export function createOverlay() {
     const { box, editor } = state;
     return (
       <>
-        {state.outlines.map((o, i) => (
-          <div
-            key={`${i}-${o.kind}`}
-            class={`outline ${o.kind}`}
-            style={px({ left: o.x, top: o.y, width: o.width, height: o.height })}
-          />
-        ))}
-        {state.tag && (
-          <div class="tag" style={px({ left: state.tag.x, top: state.tag.y })}>
-            {state.tag.text}
-          </div>
-        )}
+        {picking() !== 'idle' && <div class="frame" />}
+        <Marks outlines={state.outlines} tag={state.tag} />
         {state.covers.map((c, i) => (
           <button
             key={`cover-${i}`}
@@ -1591,10 +1572,15 @@ export function createOverlay() {
         )}
         <Pins
           pins={state.pins}
+          through={state.held || !!state.box?.adding || !!state.repin}
           open={state.openPin}
           setOpen={(openPin) => set({ openPin })}
           confirm={confirmPlace}
           repick={repick}
+          openNote={(noteId) => {
+            set({ openPin: null });
+            quietly({ type: 'panel/open', noteId });
+          }}
         />
         {editor && (
           <textarea
@@ -1622,23 +1608,46 @@ export function createOverlay() {
           />
         )}
         {/* Before the box, so that in a short window the box lies on top of it. */}
-        <Toolbar />
+        <Dock
+          place={settings.dock}
+          mode={state.mode}
+          held={state.held}
+          frozen={state.frozen}
+          repin={!!state.repin}
+          keys={holdNames(settings.hold, MAC)}
+          count={notes.length}
+          move={(dock) => {
+            settings = { ...settings, dock };
+            quietly({ type: 'overlay/dock', dock });
+            set({});
+          }}
+          setMode={(mode) => {
+            if (mode === 'idle' && state.box && !boxIsBusy(state.box)) closeBox();
+            setMode(mode);
+          }}
+          page={openPage}
+          unfreeze={() => freeze(false)}
+          openPanel={() => quietly({ type: 'panel/open' })}
+          hide={() => unmount(true)}
+        />
         {box && (
           <NoteBox
             key={box.target}
             title={titleOf(box)}
             draft={box.draft}
+            shot={box.shot}
+            retake={retake}
+            crumbs={crumbsOf(box)}
+            mac={MAC}
             similar={box.target === 'element' ? (box.places[0]?.similar ?? 1) : 1}
             width={innerWidth}
             isPage={box.target === 'page'}
-            canStep={box.target === 'element'}
             message={box.message}
             saving={box.saving}
-            position={boxPosition(box)}
+            position={(width, height) => boxPosition(box, width, height)}
             change={change}
             save={() => void save()}
             cancel={closeBox}
-            step={step}
             lostFocus={lostFocus}
             usePanel={box.blurs >= 2}
             typeInPanel={() => {
@@ -1660,8 +1669,24 @@ export function createOverlay() {
           />
         )}
         {state.toast && (
-          <div class="panel toast" role="status">
-            {state.toast}
+          <div
+            class={`panel toast ${settings.dock.startsWith('top') ? 'high' : 'low'} ${state.toast.act ? '' : 'plain'}`}
+            role="status"
+          >
+            {state.toast.text}
+            {state.toast.act && (
+              <button
+                type="button"
+                class="btn"
+                onClick={(e) => {
+                  if (!e.isTrusted) return;
+                  set({ toast: null });
+                  state.toast?.act?.run();
+                }}
+              >
+                {state.toast.act.name}
+              </button>
+            )}
           </div>
         )}
       </>

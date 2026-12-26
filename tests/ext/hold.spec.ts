@@ -11,10 +11,14 @@ test.beforeEach(() => {
 });
 test.afterEach(() => dropProfile(profile));
 
-/** The colours just inside the red outline of a note's stored picture. */
+/** The colours just inside the outline of a note's stored picture. */
 const insideOutline = (ext: Loaded, imageId: string) =>
   ext.panel.evaluate(async (id) => {
-    const image = await new Promise<{ bytes: ArrayBuffer; type: string }>((done) => {
+    const image = await new Promise<{
+      bytes: ArrayBuffer;
+      type: string;
+      mark: { x: number; y: number; width: number; height: number };
+    }>((done) => {
       const open = indexedDB.open('domnote');
       open.onsuccess = () => {
         const get = open.result.transaction('images').objectStore('images').get(id);
@@ -25,27 +29,10 @@ const insideOutline = (ext: Loaded, imageId: string) =>
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
     context.drawImage(bitmap, 0, 0);
-    const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    // The outline is the only thing this red in the picture.
-    let left = bitmap.width;
-    let top = bitmap.height;
-    let right = 0;
-    let bottom = 0;
-    for (let y = 0; y < bitmap.height; y++) {
-      for (let x = 0; x < bitmap.width; x++) {
-        const i = (y * bitmap.width + x) * 4;
-        const [r = 0, g = 0, b = 0] = data.subarray(i, i + 3);
-        if (r > 150 && g < 70 && b > 55 && b < 130) {
-          left = Math.min(left, x);
-          right = Math.max(right, x);
-          top = Math.min(top, y);
-          bottom = Math.max(bottom, y);
-        }
-      }
-    }
     const at = (x: number, y: number) =>
-      Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3));
-    return [at(left + 20, top + 20), at(right - 20, bottom - 20)];
+      Array.from(context.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3));
+    const { x, y, width, height } = image.mark;
+    return [at(x + 20, y + 20), at(x + width - 20, y + height - 20)];
   }, imageId);
 
 const slide = (page: Page, to: number) =>

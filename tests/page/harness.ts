@@ -11,7 +11,7 @@ import { contentMessageSchema, type OverlayMessage } from '../../src/core/messag
 import type { Note, Project } from '../../src/core/schema';
 import { openStore, type Store } from '../../src/store/db';
 
-const OUT = resolve('.output-test/chrome-mv3');
+const OUT = resolve(process.env.DOMNOTE_BUILD ?? '.output-test/chrome-mv3');
 export const HTML = 'http://localhost:4100';
 export const HOSTILE = 'http://localhost:4101';
 export const VITE = 'http://localhost:5173';
@@ -56,6 +56,8 @@ let counter = 0;
 export class Fake {
   readonly local = new Map<string, unknown>();
   readonly tabs = new Map<number, TabState>();
+  /** What the page asked the side panel to open. */
+  readonly opened: (string | undefined)[] = [];
   private composer: Page | undefined;
   /** Messages still being handled, so that a test does not close the page under one. */
   private readonly busy = new Set<Promise<unknown>>();
@@ -133,6 +135,7 @@ export class Fake {
       },
       setTab: async (id, state) => void (state ? this.tabs.set(id, state) : this.tabs.delete(id)),
       getTab: async (id) => this.tabs.get(id),
+      openPanel: async (_id, noteId) => void this.opened.push(noteId),
       wait: (ms) => new Promise((done) => setTimeout(done, ms)),
       now: () => Date.now(),
     };

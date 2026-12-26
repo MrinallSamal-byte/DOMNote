@@ -69,6 +69,7 @@ export async function backupFile(store: Store, projectId: string): Promise<Uint8
       width: image.width,
       height: image.height,
       file,
+      ...(image.mark ? { mark: image.mark } : {}),
     };
   });
   const backup: Backup = {

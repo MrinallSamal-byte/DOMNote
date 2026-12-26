@@ -2,7 +2,7 @@
 // clipped away beside the one in view, see-through layers, shades drawn over pictures.
 // Picking, pins and pictures all ask here, so that they cannot disagree.
 
-import { HOST_TAG, parentOf, viewportRect } from './dom';
+import { frameDocument, HOST_TAG, parentOf, viewportRect } from './dom';
 
 const FAINT = 0.05;
 
@@ -90,19 +90,61 @@ function isBare(element: Element): boolean {
   );
 }
 
+/** An empty box that only tints what is under it, such as a shade over a photo. */
+function isVeil(element: Element): boolean {
+  if (SOLID.has(element.localName) || element.childElementCount || element.textContent?.trim()) {
+    return false;
+  }
+  const style = styleOf(element);
+  if (!style || style.backgroundImage.includes('url(')) return false;
+  const seeThrough = /transparent|rgba\([^)]*,\s*0?\.\d+\)|\/\s*0?\.\d+\)|rgba\([^)]*,\s*0\)/;
+  return style.backgroundImage === 'none'
+    ? seeThrough.test(style.backgroundColor)
+    : seeThrough.test(style.backgroundImage);
+}
+
+const holds = (element: Element, x: number, y: number) =>
+  [...element.getClientRects()].some(
+    (r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1,
+  );
+
+/**
+ * A drawing is noted as a whole, not as one of its lines. When it is all that a button or a
+ * link shows, it stands for that button.
+ */
+function wholeOf(element: Element): Element {
+  let drawing = element as SVGElement;
+  if (drawing.namespaceURI !== 'http://www.w3.org/2000/svg') return element;
+  while (drawing.ownerSVGElement) drawing = drawing.ownerSVGElement;
+  const control = drawing.closest('button, a[href], [role="button"]');
+  if (!control || control.textContent?.trim() || control.querySelectorAll('svg, img').length > 1) {
+    return drawing;
+  }
+  return control;
+}
+
 type Root = Document | ShadowRoot;
 
 /** The element a person sees at a point of a document, in that document's coordinates. */
 export function seenAt(root: Root, x: number, y: number): Element | null {
-  const list = root
+  const hit = root
     .elementsFromPoint(x, y)
     .filter((el) => el.localName !== HOST_TAG && el.getRootNode() === root && isSeen(el));
+  // A link can be stretched over a whole card by a part that is not its own box. What is
+  // pointed at is then what lies there, not the link's words somewhere else.
+  const inside = hit.filter((el) => holds(el, x, y));
+  const list = inside.length ? inside : hit;
   let top = list[0];
   if (!top) return null;
   if (isBare(top)) {
     // An empty layer laid over something else is looked through.
     const under = list.find((el) => !isBare(el));
     if (under && !under.contains(top)) top = under;
+  }
+  if (isVeil(top)) {
+    const veil = top;
+    const picture = list.find((el) => el !== veil && PICTURES.has(el.localName));
+    if (picture) top = picture;
   }
   if (!PICTURES.has(top.localName)) {
     // A box that draws a shade over its own picture is hit in the picture's place.
@@ -113,7 +155,22 @@ export function seenAt(root: Root, x: number, y: number): Element | null {
     if (picture) top = picture;
   }
   if (top.shadowRoot) return seenAt(top.shadowRoot, x, y) ?? top;
-  return top;
+  return wholeOf(top);
+}
+
+/** The same for a point of the top window, going into frames of this site. */
+export function seenThrough(x: number, y: number, view: Document = document): Element | null {
+  const top = seenAt(view, x, y);
+  const inner = top && frameDocument(top);
+  if (!top || !inner) return top;
+  const frame = top as HTMLElement;
+  const box = frame.getBoundingClientRect();
+  const sx = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+  const sy = frame.offsetHeight ? box.height / frame.offsetHeight : 1;
+  return (
+    seenThrough((x - box.x) / sx - frame.clientLeft, (y - box.y) / sy - frame.clientTop, inner) ??
+    top
+  );
 }
 
 /** True when something else lies over every part of the element that is on screen. */
@@ -136,6 +193,9 @@ export function isCovered(element: Element, rect: DOMRect): boolean {
   });
 }
 
-/** What would change if the element now showed something else. */
+/**
+ * What would change if the element now showed something else. Digits do not count: a clock
+ * inside a section goes on ticking without making it another section.
+ */
 export const contentMark = (element: Element): string =>
-  `${element.getAttribute('src') ?? ''}|${(element.textContent ?? '').slice(0, 300)}`;
+  `${element.getAttribute('src') ?? ''}|${(element.textContent ?? '').slice(0, 300).replace(/\d+([.,:]\d+)*/g, '#')}`;

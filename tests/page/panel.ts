@@ -22,6 +22,7 @@ const STUB = `
     runtime: {
       id: 'test-ext',
       getURL: (path) => 'http://localhost:4200/' + path,
+      getManifest: () => ({ version: '0.0.0' }),
       sendMessage: async (message) => { window.__sent.push(message); return { ok: true }; },
       onMessage: listeners,
     },

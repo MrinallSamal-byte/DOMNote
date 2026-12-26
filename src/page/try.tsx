@@ -41,6 +41,7 @@ export function TryPanel(props: TryProps) {
           <span>Words</span>
           <input
             type="text"
+            class={words.to !== words.from ? 'changed' : ''}
             value={words.to}
             maxLength={2000}
             onInput={(e) => props.setWords(e.currentTarget.value)}
@@ -52,6 +53,7 @@ export function TryPanel(props: TryProps) {
           <span>{name}</span>
           <input
             type="number"
+            class={chosen(property) ? 'changed' : ''}
             min={property === 'margin' ? -500 : min}
             max={4000}
             step={1}
@@ -72,26 +74,35 @@ export function TryPanel(props: TryProps) {
             <span>{name}</span>
             <input
               type="color"
+              class={chosen(property) ? 'changed' : ''}
               value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'}
               onInput={(e) => props.setValue(property, e.currentTarget.value)}
             />
           </label>
         );
       })}
-      <div class="row wide">
+      <div class="foot wide">
         <button
           type="button"
+          class="btn"
           aria-pressed={props.showingBefore}
           disabled={!changed}
           onClick={(e) => e.isTrusted && props.compare(!props.showingBefore)}
         >
           Show before
         </button>
-        <button type="button" disabled={!changed} onClick={(e) => e.isTrusted && props.reset()}>
+        <button
+          type="button"
+          class="btn"
+          disabled={!changed}
+          onClick={(e) => e.isTrusted && props.reset()}
+        >
           Undo changes
         </button>
       </div>
-      <p class="note wide">Only a preview. The page goes back when you save or close.</p>
+      <p class="small wide">
+        A preview only. The page goes back when you save, and the AI gets the exact values.
+      </p>
     </fieldset>
   );
 }

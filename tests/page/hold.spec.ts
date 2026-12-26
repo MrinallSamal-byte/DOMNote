@@ -24,7 +24,7 @@ test('the page works as usual until the keys are held, and again when let go', a
 }) => {
   await fake.open(`${HTML}/index.html`, false);
   const outline = page.locator('domnote-overlay .outline.hover');
-  await expect(page.getByRole('toolbar')).toContainText('Hold Alt+Shift to pick');
+  await expect(page.getByRole('toolbar')).toContainText('HoldAltShiftand click');
 
   await page.locator(BUY).click();
   await expect(count(page)).toHaveText('1');
@@ -68,7 +68,7 @@ test('the keys can be changed, and are read from the mouse when the focus is els
 }) => {
   fake.local.set('settings', { hold: 'ctrl+shift' });
   await fake.open(`${HTML}/index.html`, false);
-  await expect(page.getByRole('toolbar')).toContainText('Hold Ctrl+Shift to pick');
+  await expect(page.getByRole('toolbar')).toContainText('HoldCtrlShiftand click');
   // As when the side panel has the keyboard: the page hears the click and no key.
   await page.locator(BUY).click({ modifiers: ['Control', 'Shift'] });
   await expect(fake.box).toBeVisible();
@@ -112,11 +112,11 @@ test('a drag with the keys held notes an area', async ({ fake, page }) => {
 test('several elements are added with the button in the box', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`, false);
   await page.locator('article:nth-of-type(1) h2').click({ modifiers: ['Alt', 'Shift'] });
-  await fake.box.getByRole('button', { name: 'Add more elements' }).click();
+  await fake.box.getByRole('button', { name: 'Add another part' }).click();
   await page.locator('article:nth-of-type(2) h2').click();
   await page.locator('article:nth-of-type(3) h2').click();
   await fake.box.getByRole('button', { name: 'Done adding' }).click();
-  await expect(fake.box.locator('header strong')).toHaveText('3 elements');
+  await expect(fake.box.locator('header strong')).toHaveText('3 parts');
   // The page is back to normal: a click on it counts.
   await page.locator('#clicks').click({ position: { x: 5, y: 5 } });
   await expect(count(page)).toHaveText('1');
@@ -124,7 +124,10 @@ test('several elements are added with the button in the box', async ({ fake, pag
   expect((await fake.note(1)).places).toHaveLength(3);
 });
 
-test('selected words are taken up when the keys go down', async ({ fake, page }) => {
+test('selected words are noted with a click on them, not by the keys alone', async ({
+  fake,
+  page,
+}) => {
   await fake.open(`${HTML}/index.html`, false);
   await page.locator('h1').evaluate((el) => {
     const range = document.createRange();
@@ -132,11 +135,52 @@ test('selected words are taken up when the keys go down', async ({ fake, page })
     range.setEnd(el.firstChild as Text, 10);
     window.getSelection()?.addRange(range);
   });
+  // Words are often still selected from copying them, so the keys alone open nothing.
   await holding(page, ['Alt', 'Shift'], async () => {
-    await expect(fake.box).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(fake.box).toBeHidden();
+  });
+  const at = await page.locator('h1').boundingBox();
+  await page.mouse.click((at?.x ?? 0) + 20, (at?.y ?? 0) + (at?.height ?? 0) / 2);
+  await expect(fake.box).toBeHidden();
+  await page.locator('h1').evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild as Text, 0);
+    range.setEnd(el.firstChild as Text, 10);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
+  await holding(page, ['Alt', 'Shift'], async () => {
+    await page.mouse.click((at?.x ?? 0) + 20, (at?.y ?? 0) + (at?.height ?? 0) / 2);
   });
   await fake.write('Say it differently.');
   expect((await fake.note(1)).places[0]?.quote?.text).toBe('Everything');
+});
+
+test('what lies under a pin can be picked while the keys are held', async ({ fake, page }) => {
+  await fake.open(`${HTML}/checkout.html`, false);
+  const click = async (at: { x: number; y: number }) =>
+    holding(page, ['Alt', 'Shift'], async () => {
+      await page.mouse.move(at.x, at.y, { steps: 2 });
+      await page.mouse.click(at.x, at.y);
+    });
+  const field = await page.locator('input[name=password]').boundingBox();
+  if (!field) throw new Error('no field');
+  await click({ x: field.x + 80, y: field.y + 15 });
+  await fake.write('Wider.');
+  const pin = page.getByRole('button', { name: 'Note N1, Open' });
+  await expect(pin).toBeVisible();
+  const at = await pin.boundingBox();
+  if (!at) throw new Error('no pin');
+
+  // The pin stands on the field's own label.
+  const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 - 4 };
+  await click(middle);
+  await fake.write('Say what it is for.');
+  expect((await fake.note(2)).places[0]?.tag).toBe('label');
+  // Without the keys it is a pin again.
+  await page.mouse.click(middle.x, middle.y);
+  await expect(page.getByRole('button', { name: 'Open note' })).toHaveCount(2);
 });
 
 test('F freezes the page while the keys are held, and the toolbar releases it', async ({

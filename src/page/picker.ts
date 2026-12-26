@@ -3,7 +3,7 @@
 
 import type { Modifiers } from '../core/settings';
 import { allRoots, deepTarget, frameDocument, HOST_TAG, isElement } from './dom';
-import { seenAt } from './visible';
+import { seenAt, seenThrough } from './visible';
 
 export type PickMode = 'element' | 'text' | 'area' | 'idle';
 
@@ -27,6 +27,8 @@ export type PickerHandlers = {
   holding: () => boolean;
   /** The page itself was pressed, by a person. */
   touched: () => void;
+  /** Words that were selected as picking came on, or null once they no longer count. */
+  selected: (range: Range | null) => void;
 };
 
 /** A press that moves further than this draws an area. */
@@ -64,10 +66,33 @@ const FROZEN = [
   'pointerleave',
 ] as const;
 
+/**
+ * On Linux, Alt pressed after Shift can arrive as the Meta key. The place of the key on the
+ * keyboard says what was really pressed.
+ */
+function keysOf(event: MouseEvent | KeyboardEvent): Modifiers {
+  const { altKey, shiftKey, ctrlKey, metaKey } = event;
+  const code = 'code' in event ? event.code : '';
+  if (!/^(Alt|Shift)(Left|Right)$/.test(code) || event.type === 'keypress') {
+    return { altKey, shiftKey, ctrlKey, metaKey };
+  }
+  const down = event.type === 'keydown';
+  return code.startsWith('Alt')
+    ? { altKey: down, shiftKey, ctrlKey, metaKey: false }
+    : { altKey, shiftKey: down, ctrlKey, metaKey };
+}
+
 const isOwnEvent = (event: Event) =>
   event.composedPath().some((node) => isElement(node) && node.localName === HOST_TAG);
 
-export function startPicker(handlers: PickerHandlers): { stop: () => void; rescan: () => void } {
+export type Picker = {
+  stop: () => void;
+  rescan: () => void;
+  /** Looks again at what is under a mouse that has not moved: the page may have. */
+  look: () => void;
+};
+
+export function startPicker(handlers: PickerHandlers): Picker {
   const abort = new AbortController();
   const listening = new WeakSet<Window>();
   let drag: { x: number; y: number } | null = null;
@@ -76,16 +101,42 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
   let dragging = false;
   let swallow = false;
   let mouse: { x: number; y: number } | null = null;
+  // What was under the mouse as it went down. A slide that moves on before the button is let
+  // go does not change what was meant.
+  let pressed: Element | null = null;
+  let words: Range | null = null;
+  // Over DOMNote's own buttons there is nothing to pick.
+  let overOwn = false;
+
+  const setWords = (range: Range | null) => {
+    if (range === words) return;
+    words = range;
+    handlers.selected(range);
+  };
+
+  /** The point lies on the words that were selected. */
+  const onWords = (x: number, y: number) =>
+    !!words &&
+    [...words.getClientRects()].some(
+      (r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2,
+    );
+
+  function look() {
+    if (!mouse || drag || overOwn || handlers.mode() !== 'element') return;
+    handlers.hover(seenThrough(mouse.x, mouse.y));
+  }
 
   /** Keys can be read from mouse events too, so the focus may be anywhere. */
   function read(event: Event) {
     if (!event.isTrusted) return;
-    if (!handlers.keys(event as MouseEvent)) return;
-    // Picking has just come on: show what is under the mouse, and take up selected words.
-    if (mouse) handlers.hover(seenAt(document, mouse.x, mouse.y));
+    const on = handlers.keys(keysOf(event as MouseEvent | KeyboardEvent));
+    if (!handlers.holding()) setWords(null);
+    if (!on) return;
+    // Picking has just come on: show what is under the mouse, and the words already selected.
+    look();
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim()) {
-      handlers.text(selection.getRangeAt(0).cloneRange());
+      setWords(selection.getRangeAt(0).cloneRange());
     }
   }
 
@@ -172,6 +223,7 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       if (event.type === 'pointerdown' && mouse.button === 0) {
         drag = at(mouse, view);
         dragging = false;
+        pressed = target;
       }
       if (event.type === 'pointerup' && drag) {
         const start = drag;
@@ -187,7 +239,14 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       // Shift adds to the note, unless it is one of the keys that switched picking on.
       const add = mouse.shiftKey && !handlers.holding();
       if (event.type === 'click' && mouse.button === 0 && mouse.detail <= 1) {
-        if (!swallow) handlers.pick(target, add);
+        const meant = mouse.detail && pressed?.isConnected ? pressed : target;
+        pressed = null;
+        if (!swallow) {
+          if (words && view === window && onWords(mouse.clientX, mouse.clientY)) {
+            handlers.text(words);
+            setWords(null);
+          } else handlers.pick(meant, add);
+        }
         swallow = false;
       }
       // On a Mac, a click with Ctrl held arrives as a menu request.
@@ -205,8 +264,11 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
     view.addEventListener(
       'pointermove',
       (event) => {
+        if (event.isTrusted) {
+          mouse = at(event, view);
+          overOwn = isOwnEvent(event);
+        }
         read(event);
-        if (event.isTrusted) mouse = at(event, view);
         const mode = handlers.mode();
         if (drag && event.isTrusted && event.buttons === 0) drag = null;
         if (mode === 'element' && drag && event.isTrusted) {
@@ -220,7 +282,7 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
           return;
         }
         if (mode !== 'element') return;
-        if (isOwnEvent(event) || event.altKey) handlers.hover(null);
+        if (isOwnEvent(event) || (event.altKey && !handlers.holding())) handlers.hover(null);
         else handlers.hover(seenTarget(event));
       },
       options,
@@ -283,7 +345,14 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       },
       options,
     );
-    view.addEventListener('scroll', handlers.scrolled, options);
+    view.addEventListener(
+      'scroll',
+      () => {
+        look();
+        handlers.scrolled();
+      },
+      options,
+    );
     view.addEventListener('resize', handlers.scrolled, options);
   }
 
@@ -307,5 +376,5 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
   }
   rescan();
 
-  return { stop: () => abort.abort(), rescan };
+  return { stop: () => abort.abort(), rescan, look };
 }

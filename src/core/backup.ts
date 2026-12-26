@@ -1,7 +1,7 @@
 // The project file used to move or merge notes. Everything in an imported file is untrusted.
 
 import { z } from 'zod';
-import { briefSchema, LIMITS, noteSchema, projectSchema } from './schema';
+import { briefSchema, LIMITS, noteSchema, projectSchema, rectSchema } from './schema';
 
 export const BACKUP_VERSION = 1;
 
@@ -12,6 +12,7 @@ export const imageMetaSchema = z.object({
   width: z.number().int().min(1).max(10_000),
   height: z.number().int().min(1).max(10_000),
   file: z.string().max(200),
+  mark: rectSchema.optional(),
 });
 
 export const backupSchema = z.object({

@@ -176,6 +176,6 @@ export function storedAnchor(
     path: place.path,
     index: place.index,
     similar: place.similar,
-    textWasUnique: place.source.clues.some((c) => c.kind === 'text' && c.unique),
+    textWasUnique: place.source.clues.some((c) => c.kind === 'visible text' && c.unique),
   };
 }

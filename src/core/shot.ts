@@ -3,6 +3,8 @@
 import type { Rect } from './schema';
 
 export const SHOT_PADDING = 80;
+/** A small part is shown with enough around it to tell where on the page it is. */
+export const SHOT_MIN = { width: 640, height: 400 };
 export const SHOT_MAX_WIDTH = 1280;
 
 export type ShotInput = {
@@ -31,6 +33,15 @@ function intersect(a: Rect, b: Rect): Rect | null {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 }
 
+/** One side of the cut: the part, its margin, and more for a small part, inside the window. */
+function span(at: number, size: number, least: number, room: number) {
+  const width = Math.min(Math.max(size + SHOT_PADDING * 2, least), Math.max(room, size));
+  const x = at + size / 2 - width / 2;
+  // Near an edge the cut moves inwards instead of getting smaller.
+  return { x: size > room ? x : Math.max(0, Math.min(x, room - width)), width };
+}
+const rename = ({ x, width }: { x: number; width: number }) => ({ y: x, height: width });
+
 /** Null when no part of the element is in the window. */
 export function planShot({ viewport, image, rect, hide }: ShotInput): ShotPlan | null {
   const window = { x: 0, y: 0, width: viewport.width, height: viewport.height };
@@ -39,10 +50,8 @@ export function planShot({ viewport, image, rect, hide }: ShotInput): ShotPlan |
   if (!intersect(target, window)) return null;
   const padded = intersect(
     {
-      x: target.x - SHOT_PADDING,
-      y: target.y - SHOT_PADDING,
-      width: target.width + SHOT_PADDING * 2,
-      height: target.height + SHOT_PADDING * 2,
+      ...span(target.x, target.width, SHOT_MIN.width, window.width),
+      ...rename(span(target.y, target.height, SHOT_MIN.height, window.height)),
     },
     window,
   );

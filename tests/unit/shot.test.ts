@@ -5,27 +5,49 @@ const viewport = { width: 1000, height: 800 };
 const rect = { x: 400, y: 300, width: 100, height: 40 };
 
 describe('the picture plan', () => {
-  it.each([1, 2, 1.5, 1.25])('crops the element plus 80 px at screen ratio %s', (ratio) => {
+  it.each([1, 2, 1.5, 1.25])('shows a small part in 640 by 400 px at screen ratio %s', (ratio) => {
     const plan = planShot({
       viewport,
       image: { width: 1000 * ratio, height: 800 * ratio },
-      rect,
+      rect: { ...rect, x: 402 },
       hide: [],
     });
-    // 320..580 by 220..420 in CSS pixels.
+    // Its middle is 452, 320, so 132..772 by 120..520 in CSS pixels.
     expect(plan?.from).toEqual({
-      x: 320 * ratio,
-      y: 220 * ratio,
-      width: 260 * ratio,
-      height: 200 * ratio,
+      x: 132 * ratio,
+      y: 120 * ratio,
+      width: 640 * ratio,
+      height: 400 * ratio,
     });
-    expect(plan?.to).toEqual({ width: 260 * ratio, height: 200 * ratio });
+    expect(plan?.to).toEqual({ width: 640 * ratio, height: 400 * ratio });
     expect(plan?.outline).toEqual({
-      x: 80 * ratio,
-      y: 80 * ratio,
+      x: 270 * ratio,
+      y: 180 * ratio,
       width: 100 * ratio,
       height: 40 * ratio,
     });
+  });
+
+  it('leaves 80 px around a part too big for that', () => {
+    const plan = planShot({
+      viewport,
+      image: { width: 1000, height: 800 },
+      rect: { x: 100, y: 200, width: 600, height: 300 },
+      hide: [],
+    });
+    expect(plan?.from).toEqual({ x: 20, y: 120, width: 760, height: 460 });
+    expect(plan?.outline).toEqual({ x: 80, y: 80, width: 600, height: 300 });
+  });
+
+  it('moves inwards at the edge of the window', () => {
+    const plan = planShot({
+      viewport,
+      image: { width: 1000, height: 800 },
+      rect: { x: 950, y: 10, width: 40, height: 20 },
+      hide: [],
+    });
+    expect(plan?.from).toEqual({ x: 360, y: 0, width: 640, height: 400 });
+    expect(plan?.outline).toEqual({ x: 590, y: 10, width: 40, height: 20 });
   });
 
   it('covers a hidden field, one pixel more on each side', () => {
@@ -35,7 +57,8 @@ describe('the picture plan', () => {
       rect,
       hide: [{ x: 420, y: 310, width: 50, height: 20 }],
     });
-    expect(plan?.covers).toEqual([{ x: 198, y: 178, width: 104, height: 44 }]);
+    // 419..471 by 309..331 in CSS pixels, from the corner at 130, 120, twice as large.
+    expect(plan?.covers).toEqual([{ x: 578, y: 378, width: 104, height: 44 }]);
   });
 
   it('leaves out covers outside the crop', () => {

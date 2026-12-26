@@ -5,11 +5,23 @@ import { z } from 'zod';
 export const HOLD_KEYS = ['alt+shift', 'ctrl+shift', 'ctrl+alt'] as const;
 export type HoldKeys = (typeof HOLD_KEYS)[number];
 
+/** Where the bar sits on the page. */
+export const DOCK_PLACES = [
+  'bottom middle',
+  'bottom left',
+  'bottom right',
+  'top middle',
+  'top left',
+  'top right',
+] as const;
+export type Dock = (typeof DOCK_PLACES)[number];
+
 export const settingsSchema = z.object({
   /** Picking is on while these are held down. */
   hold: z.enum(HOLD_KEYS).catch('alt+shift'),
   /** For those who cannot hold keys: picking stays on until Done is pressed. */
   keepPicking: z.boolean().catch(false),
+  dock: z.enum(DOCK_PLACES).catch('bottom middle'),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -33,10 +45,10 @@ export function isHolding(hold: HoldKeys, keys: Modifiers): boolean {
   );
 }
 
-export function holdLabel(hold: HoldKeys, mac: boolean): string {
+/** The keys one by one, as they are printed on the keyboard. */
+export function holdNames(hold: HoldKeys, mac: boolean): string[] {
   const names = { alt: mac ? 'Option' : 'Alt', shift: 'Shift', ctrl: 'Ctrl' };
-  return hold
-    .split('+')
-    .map((key) => names[key as keyof typeof names])
-    .join('+');
+  return hold.split('+').map((key) => names[key as keyof typeof names]);
 }
+
+export const holdLabel = (hold: HoldKeys, mac: boolean): string => holdNames(hold, mac).join('+');

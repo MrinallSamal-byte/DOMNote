@@ -36,13 +36,30 @@ export type Platform = {
   /** Kept for the browser session only. */
   setTab: (tabId: number, state: TabState | null) => Promise<void>;
   getTab: (tabId: number) => Promise<TabState | undefined>;
+  /** Opens the side panel beside a tab, on one note or on the list. */
+  openPanel: (tabId: number, noteId: string | undefined) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   now: () => number;
 };
 
 export type { TabState };
 
+type Which = 'pick' | 'before' | 'now';
+
 class Moved extends Error {}
+
+/** A larger picture is kept all the same, but not sent back to be shown in the note box. */
+const MAX_SHOWN = 1_500_000;
+
+function toBase64(bytes: ArrayBuffer): string {
+  const all = new Uint8Array(bytes);
+  let text = '';
+  // In pieces: a call takes only so many arguments.
+  for (let i = 0; i < all.length; i += 8192) {
+    text += String.fromCharCode(...all.subarray(i, i + 8192));
+  }
+  return btoa(text);
+}
 
 const pending = (shot: string) => `pick:${shot}`;
 
@@ -94,7 +111,7 @@ export function createHandlers(store: Store, platform: Platform) {
   }
 
   /** One capture, with the page asked before and after where things were. */
-  async function capture(key: string, which: 'pick' | 'now', sender: Sender) {
+  async function capture(key: string, which: Which, sender: Sender) {
     const wait = lastCapture + CAPTURE_GAP - platform.now();
     if (wait > 0) await platform.wait(wait);
 
@@ -131,7 +148,7 @@ export function createHandlers(store: Store, platform: Platform) {
     );
   }
 
-  async function takeShot(key: string, which: 'pick' | 'now', sender: Sender): Promise<OkReply> {
+  async function takeShot(key: string, which: Which, sender: Sender): Promise<OkReply> {
     try {
       // Something that moved once, such as a panel sliding in, has often stopped by now.
       const image = await capture(key, which, sender).catch((error: unknown) => {
@@ -139,8 +156,14 @@ export function createHandlers(store: Store, platform: Platform) {
         return capture(key, which, sender);
       });
       if (which === 'pick') await store.putPending(pending(key), image);
-      else await keep(key, 'now', image);
-      return { ok: true };
+      else await keep(key, which, image);
+      const { bytes, type, mark } = image;
+      return {
+        ok: true,
+        ...(which === 'pick' && bytes.byteLength <= MAX_SHOWN
+          ? { picture: { data: toBase64(bytes), type, mark } }
+          : {}),
+      };
     } catch (error) {
       const message = shotProblem(error);
       // A failed picture never loses the note: it only says why.
@@ -173,8 +196,8 @@ export function createHandlers(store: Store, platform: Platform) {
         const why = await platform.local.get(key);
         throw new Error(typeof why === 'string' ? why : 'The picture could not be taken.');
       }
-      const { type, width, height, bytes } = image;
-      await keep(noteId, 'before', { type, width, height, bytes });
+      const { type, width, height, bytes, mark } = image;
+      await keep(noteId, 'before', { type, width, height, bytes, mark });
     } catch (error) {
       const message = shotProblem(error);
       await store.updateNote(noteId, (note) => ({ ...note, imageError: message }));
@@ -211,6 +234,26 @@ export function createHandlers(store: Store, platform: Platform) {
           picking: message.picking,
         });
         return { ok: true };
+      case 'overlay/dock':
+        await platform.local.set('settings', {
+          ...readSettings(await platform.local.get('settings')),
+          dock: message.dock,
+        });
+        return { ok: true };
+      case 'panel/open':
+        await platform.openPanel(sender.tabId, message.noteId);
+        return { ok: true };
+      case 'note/undo': {
+        const note = await ownNote(message.id, sender);
+        // Only what was just written. Anything older is deleted in the side panel, where a
+        // page cannot reach.
+        const age = platform.now() - Date.parse(note.createdAt);
+        if (note.status !== 'open' || age > 60_000) {
+          return { ok: false, error: 'That note is no longer new.' };
+        }
+        await store.deleteNote(note.id);
+        return { ok: true };
+      }
       case 'overlay/box': {
         const state = await platform.getTab(sender.tabId);
         await platform.setTab(sender.tabId, {
@@ -252,7 +295,7 @@ export function createHandlers(store: Store, platform: Platform) {
         return { ok: true };
       }
       case 'shot/request': {
-        if (message.which === 'now') await ownNote(message.noteId, sender);
+        if (message.which !== 'pick') await ownNote(message.noteId, sender);
         return inTurn(() => takeShot(message.noteId, message.which, sender));
       }
       case 'shot/discard':

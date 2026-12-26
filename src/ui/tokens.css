@@ -1,0 +1,54 @@
+/*
+ * The colours of a proof-reader's desk: graphite for everything that is only there to be read,
+ * a red-and-blue pencil for the marks. Blue marks a change and whatever is active, red marks
+ * something broken, graphite marks a question. Green is kept for one thing: it is done.
+ */
+:root,
+.layer {
+  --paper: #ffffff;
+  --desk: #f3f4f3;
+  --well: #e9ebea;
+  --ink: #1a1c1e;
+  --lead: #565c60;
+  --line: #dadddb;
+  --edge: #b4bab7;
+  --blue: #1b50cf;
+  --blue-solid: #1f55d9;
+  --blue-wash: #e6edfc;
+  --red: #b92c1a;
+  --red-solid: #c43420;
+  --red-wash: #fbe8e4;
+  --green: #1a6f46;
+  --green-wash: #dff2e8;
+  --amber: #7d5200;
+  --amber-wash: #fbefd3;
+  --graphite-solid: #42484c;
+  --on-solid: #ffffff;
+  --shadow: 0 1px 2px rgb(18 20 22 / 0.16), 0 10px 30px rgb(18 20 22 / 0.22);
+  --type: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --code: ui-monospace, SFMono-Regular, Menlo, Consolas, "Ubuntu Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root,
+  .layer {
+    --paper: #1d1f21;
+    --desk: #141617;
+    --well: #2a2d2f;
+    --ink: #eceeed;
+    --lead: #a5acab;
+    --line: #313537;
+    --edge: #545b5e;
+    --blue: #8fb2ff;
+    --blue-solid: #2a61e6;
+    --blue-wash: #1d2a47;
+    --red: #ff9a87;
+    --red-solid: #c43420;
+    --red-wash: #43211b;
+    --green: #74d3a0;
+    --green-wash: #17362a;
+    --amber: #f0c263;
+    --amber-wash: #3a2d10;
+    --graphite-solid: #5a6266;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 34px rgb(0 0 0 / 0.55);
+  }
+}

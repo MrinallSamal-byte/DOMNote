@@ -25,7 +25,15 @@ const platform: Platform = {
   async capture(tabId) {
     const tab = await chrome.tabs.get(tabId);
     if (!tab.active) throw new Error('The tab was not in front.');
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    const shoot = () => chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    const dataUrl = await shoot().catch(async (error: unknown) => {
+      // The worker may have restarted and forgotten when it last took one.
+      if (!/MAX_CAPTURE|per second|quota/i.test(String(error))) throw error;
+      await platform.wait(1100);
+      return shoot();
+    });
+    // Chrome pictures whatever is in front. If that changed meanwhile, it is another page.
+    if (!(await chrome.tabs.get(tabId)).active) throw new Error('The tab was not in front.');
     return (await fetch(dataUrl)).blob();
   },
   compose: composeShot,
@@ -47,6 +55,12 @@ const platform: Platform = {
       : chrome.storage.session.remove(tabKey(tabId)),
   getTab: async (tabId) =>
     readState((await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)]),
+  async openPanel(tabId, noteId) {
+    // Before anything is awaited: Chrome wants the click that led here.
+    const opening = chrome.sidePanel.open({ tabId }).catch(() => undefined);
+    await chrome.storage.session.set({ go: { noteId: noteId ?? '', at: Date.now() } });
+    await opening;
+  },
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
 };
@@ -185,8 +199,14 @@ export function startBackground(): void {
         refreshPages();
       },
     }).then(async (store) => {
-      await store.dropOldPending(new Date(Date.now() - 86_400_000).toISOString());
+      const day = 86_400_000;
+      await store.dropOldPending(new Date(Date.now() - day).toISOString());
+      await store.eraseDeleted(new Date(Date.now() - 7 * day).toISOString());
       return { store, handlers: createHandlers(store, platform) };
+    });
+    // A database that would not open is tried again with the next message.
+    opened.catch(() => {
+      opened = undefined;
     });
     return opened;
   };
@@ -221,6 +241,8 @@ export function startBackground(): void {
         return goto(store, message.noteId, message.takeNow);
       case 'page/pick':
         return start(message.tabId, true);
+      case 'page/start':
+        return startAsChosen(message.tabId);
       case 'page/repin':
         return tell(message.tabId, { type: 'overlay/repin', noteId: message.noteId });
       case 'page/note-box':
@@ -276,6 +298,11 @@ export function startBackground(): void {
     if (!message.success) {
       respond({ ok: false, error: 'DOMNote could not read that.' });
       return false;
+    }
+    if (message.data.type === 'panel/open') {
+      // Straight away: Chrome opens the panel only while it still sees the click.
+      void platform.openPanel(tabId, message.data.noteId).then(() => respond({ ok: true }), fail);
+      return true;
     }
     void open()
       .then(({ handlers }) => handlers.content(message.data, { tabId, url }))

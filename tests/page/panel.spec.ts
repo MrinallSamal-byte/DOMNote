@@ -43,7 +43,9 @@ const reply = (brief: string, ids: number[]) =>
 
 test('the first run explains itself in three lines', async ({ page }) => {
   await openPanel(page);
-  await expect(page.getByRole('heading', { name: 'Point, write, hand over' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Point at it. Say what should change.' }),
+  ).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveCount(3);
   await expect(page.getByRole('button', { name: 'Try it on a sample page' })).toBeVisible();
 });
@@ -91,9 +93,9 @@ test('review: accept one, say what is still wrong on another', async ({ page }) 
   await page.getByRole('button', { name: 'Paste the reply' }).click();
   await page.getByRole('textbox', { name: "The AI's reply" }).fill(reply(id, [1, 2]));
   await page.getByRole('button', { name: 'Read reply' }).click();
-  await page.getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('button', { name: 'Review (2)' }).click();
   await expect(page.getByText('Did 1.')).toBeVisible();
-  await page.getByRole('button', { name: 'Go to page' }).click();
+  await page.getByRole('button', { name: 'Look at the page' }).click();
   expect(
     await page.evaluate(() =>
       (window as unknown as { __sent: { type: string }[] }).__sent.map((m) => m.type),
@@ -133,7 +135,7 @@ test('the package holds the brief, the notes and only the pictures that were kep
 }) => {
   await openPanel(page, await projectFile(twelve().slice(0, 3), { picture: WEBP }));
   await page.getByRole('button', { name: 'Make brief (3)' }).click();
-  await page.getByRole('checkbox', { name: 'Leave this picture out (N2)' }).check();
+  await page.getByRole('checkbox', { name: 'Send the picture for N2' }).uncheck();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save package' }).click();
   const file = await download;
@@ -170,16 +172,15 @@ test('editing a sent note reopens it, and deleting leaves its number unused', as
   await page.getByRole('button', { name: 'Make brief (2)' }).click();
   await page.getByRole('button', { name: 'Copy for AI' }).click();
   await expect(page.getByRole('status')).toContainText('Copied');
-  await page.getByRole('button', { name: '← Notes' }).click();
-  await page.getByRole('button', { name: /N1 Change number 1/ }).click();
-  await page.getByRole('button', { name: 'Edit' }).click();
-  await expect(page.getByText('Saving a change reopens it.')).toBeVisible();
+  await page.getByRole('button', { name: /^Notes/ }).click();
+  await page.getByRole('button', { name: /N1 ?Change number 1/ }).click();
   await page.getByRole('textbox', { name: 'Your note' }).fill('Something else.');
+  await expect(page.getByText('Saving a change reopens it')).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('main .badge').first()).toHaveText('Reopened');
   await page.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('button', { name: 'Yes, delete N1' }).click();
-  await expect(page.locator('header').getByText('1 note')).toBeVisible();
+  await expect(page.locator('main .note')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Notes/ })).toHaveText('Notes1');
 });
 
 test('back up, delete, import again: the same notes, and nothing twice', async ({ page }) => {
@@ -190,17 +191,19 @@ test('back up, delete, import again: the same notes, and nothing twice', async (
   const backup = readFileSync(await (await download).path());
   await page.getByRole('button', { name: 'Delete project' }).click();
   await page.getByRole('button', { name: 'Yes, delete 3 notes' }).click();
-  await expect(page.getByRole('heading', { name: 'Point, write, hand over' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Point at it. Say what should change.' }),
+  ).toBeVisible();
   const choose = () =>
     page
       .getByLabel('Import a project file')
       .setInputFiles({ name: 'b.zip', mimeType: 'application/zip', buffer: backup });
   await choose();
-  await expect(page.locator('header').getByText('3 notes')).toBeVisible();
-  await expect(page.locator('img.thumb')).toHaveCount(3);
+  await expect(page.getByRole('navigation', { name: 'Steps' }).getByText('Notes3')).toBeVisible();
+  await expect(page.locator('canvas.thumb')).toHaveCount(3);
   await page.getByRole('button', { name: 'Settings' }).click();
   await choose();
-  await expect(page.locator('header').getByText('3 notes')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Steps' }).getByText('Notes3')).toBeVisible();
 });
 
 test('a site that is not local says who the brief is for', async ({ page }) => {

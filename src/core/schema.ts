@@ -189,6 +189,8 @@ export const noteSchema = z.object({
   createdAt: str(40),
   updatedAt: str(40),
   deletedAt: str(40).optional(),
+  /** Deleted for good: only the number and its history are left. */
+  erased: z.boolean().optional(),
 });
 
 export const projectSchema = z.object({

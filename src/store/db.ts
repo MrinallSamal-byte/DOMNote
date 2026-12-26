@@ -14,6 +14,7 @@ import {
   noteSchema,
   type Project,
   projectSchema,
+  type Rect,
 } from '../core/schema';
 import { assertMove } from '../core/status';
 
@@ -24,6 +25,8 @@ export type StoredImage = {
   width: number;
   height: number;
   bytes: ArrayBuffer;
+  /** Where the noted part is in it. Pictures from before version 0.3 do not say. */
+  mark?: Rect | undefined;
   /** Set only while the picture waits for its note. */
   at?: string;
 };
@@ -77,6 +80,10 @@ export type StoreOptions = {
 
 export async function openStore(options: StoreOptions = {}) {
   const db: IDBPDatabase<Db> = await openDB<Db>(options.name ?? 'domnote', 1, {
+    // A newer version of DOMNote needs the database to itself for a moment.
+    blocking() {
+      db.close();
+    },
     upgrade(database) {
       database.createObjectStore('projects', { keyPath: 'id' });
       const notes = database.createObjectStore('notes', { keyPath: 'id' });
@@ -205,15 +212,40 @@ export async function openStore(options: StoreOptions = {}) {
     await tx.done;
   }
 
-  /** The number stays taken, and shows up as a gap. */
+  /**
+   * The number stays taken, and shows up as a gap. The note can be brought back until it is
+   * erased, by hand or after a week.
+   */
   async function deleteNote(id: string): Promise<void> {
+    await updateNote(id, (note) => ({ ...note, deletedAt: now() }));
+  }
+
+  async function restoreNote(id: string): Promise<void> {
+    await updateNote(id, ({ deletedAt: _gone, ...note }) => note);
+  }
+
+  /** Nothing of the note is left but its number and what became of it in the briefs. */
+  async function eraseNote(id: string): Promise<void> {
     await deleteImages(id);
     await updateNote(id, (note) => ({
       ...note,
+      remark: '',
+      textEdit: undefined,
+      tried: undefined,
+      places: [],
+      errors: [],
       imageId: undefined,
       nowImageId: undefined,
-      deletedAt: now(),
+      erased: true,
     }));
+  }
+
+  /** Notes deleted before then are erased. */
+  async function eraseDeleted(before: string): Promise<void> {
+    const { notes } = parseNotes(await db.getAll('notes'));
+    for (const note of notes) {
+      if (note.deletedAt && !note.erased && note.deletedAt < before) await eraseNote(note.id);
+    }
   }
 
   async function putImage(
@@ -357,6 +389,8 @@ export async function openStore(options: StoreOptions = {}) {
     const { notes, broken } = await listNotes(id, true);
     const images: StoredImage[] = [];
     for (const note of notes) {
+      // Someone may have deleted a note for the sake of its picture.
+      if (note.deletedAt) continue;
       for (const imageId of [note.imageId, note.nowImageId]) {
         const image = imageId ? await db.get('images', imageId) : undefined;
         if (image) images.push(image);
@@ -495,6 +529,9 @@ export async function openStore(options: StoreOptions = {}) {
     listNotes,
     updateNote,
     deleteNote,
+    restoreNote,
+    eraseNote,
+    eraseDeleted,
     putImage,
     getImage,
     putPending,

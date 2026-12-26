@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { cutAround } from './cut';
 import { expect, test } from './fixtures';
 import { type Fake, HTML, lib } from './harness';
 
@@ -44,21 +45,23 @@ async function checkCrop(fake: Fake, page: Page, ratio: number, scroll = 0) {
   const box = await button.boundingBox();
   const viewport = page.viewportSize();
   if (!box || !viewport) throw new Error('no box');
-  const left = Math.max(0, box.x - 80);
-  const top = Math.max(0, box.y - 80);
-  const width = (Math.min(viewport.width, box.x + box.width + 80) - left) * ratio;
-  const height = (Math.min(viewport.height, box.y + box.height + 80) - top) * ratio;
-  // Just left of the element, in the picture's own pixels: the outline, which is red.
+  const cut = cutAround(box, viewport);
+  const { left, top } = cut;
+  // Never saved wider than 1280 px.
+  const size = Math.min(ratio, 1280 / cut.width);
+  const width = cut.width * size;
+  const height = cut.height * size;
+  // Just left of the element, in the picture's own pixels: the outline, which is blue.
   const picture = await sample(fake, page, note.imageId ?? '', [
-    { x: Math.floor((box.x - left) * ratio) - 1, y: (box.y - top + box.height / 2) * ratio },
+    { x: Math.floor((box.x - left) * size) - 2, y: (box.y - top + box.height / 2) * size },
     { x: 4, y: 4 },
   ]);
   expect(Math.abs(picture.width - width)).toBeLessThanOrEqual(2);
   expect(Math.abs(picture.height - height)).toBeLessThanOrEqual(2);
-  const [r = 0, g = 0] = picture.colours[0] ?? [];
-  expect(r - g, `outline ${picture.colours[0]}`).toBeGreaterThan(90);
-  const [cornerR = 0, cornerG = 0] = picture.colours[1] ?? [];
-  expect(cornerR - cornerG).toBeLessThan(40);
+  const [r = 0, , b = 0] = picture.colours[0] ?? [];
+  expect(b - r, `outline ${picture.colours[0]}`).toBeGreaterThan(120);
+  const [cornerR = 0, , cornerB = 0] = picture.colours[1] ?? [];
+  expect(cornerB - cornerR).toBeLessThan(40);
 }
 
 for (const ratio of [1, 2, 1.5]) {
@@ -139,7 +142,7 @@ test.describe('hidden parts', () => {
     await fake.write('Five.');
     await page.keyboard.press('e');
     // The label holds the field, so this reads through it.
-    await page.getByText('Password').click({ position: { x: 4, y: 4 } });
+    await page.getByText('Password').click({ position: { x: 60, y: 6 } });
     await fake.write('Six.');
 
     await expect.poll(async () => (await fake.notes()).length).toBe(6);

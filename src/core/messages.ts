@@ -13,7 +13,7 @@ import {
   styleChangeSchema,
   textEditSchema,
 } from './schema';
-import { HOLD_KEYS } from './settings';
+import { DOCK_PLACES, HOLD_KEYS } from './settings';
 
 /** A remark that is still being typed, kept so that a reload does not lose it. */
 export const typingSchema = z.object({
@@ -23,8 +23,13 @@ export const typingSchema = z.object({
   tried: z.array(styleChangeSchema).max(7).optional(),
   target: z.enum(['element', 'page', 'site']),
   selector: z.string().max(1000),
+  /** What the element was called, to know it again. */
+  label: z.string().max(300).optional(),
 });
 export type Typing = z.infer<typeof typingSchema>;
+
+/** `pick` is a picture for a note not yet made; the others belong to a saved one. */
+const whichSchema = z.enum(['pick', 'before', 'now']);
 
 /** From the page to the background. */
 export const contentMessageSchema = z.discriminatedUnion('type', [
@@ -35,6 +40,11 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('overlay/closed') }),
   z.object({ type: z.literal('overlay/mode'), picking: z.boolean() }),
+  z.object({ type: z.literal('overlay/dock'), dock: z.enum(DOCK_PLACES) }),
+  // Opens the side panel, on one note or on the list.
+  z.object({ type: z.literal('panel/open'), noteId: z.string().max(60).optional() }),
+  // Takes back a note that has only just been saved.
+  z.object({ type: z.literal('note/undo'), id: z.string().max(60) }),
   // The note box that is open on the page, so the side panel can offer the same one.
   z.object({
     type: z.literal('overlay/box'),
@@ -68,7 +78,7 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('shot/request'),
     noteId: z.string().max(60),
-    which: z.enum(['pick', 'now']),
+    which: whichSchema,
   }),
   z.object({
     type: z.literal('typing/save'),
@@ -82,6 +92,7 @@ export type ContentMessage = z.infer<typeof contentMessageSchema>;
 export const panelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('page/goto'), noteId: z.string().max(60), takeNow: z.boolean() }),
   z.object({ type: z.literal('page/pick'), tabId: z.number().int() }),
+  z.object({ type: z.literal('page/start'), tabId: z.number().int() }),
   z.object({ type: z.literal('page/repin'), tabId: z.number().int(), noteId: z.string().max(60) }),
   z.object({
     type: z.literal('page/note-box'),
@@ -117,9 +128,9 @@ export const overlayMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('shot/measure'),
     noteId: z.string(),
-    which: z.enum(['pick', 'now']),
+    which: whichSchema,
   }),
-  z.object({ type: z.literal('shot/after'), noteId: z.string(), which: z.enum(['pick', 'now']) }),
+  z.object({ type: z.literal('shot/after'), noteId: z.string(), which: whichSchema }),
 ]);
 export type OverlayMessage = z.infer<typeof overlayMessageSchema>;
 
@@ -141,6 +152,7 @@ export const helloReplySchema = z.object({
   devOrigins: z.array(z.string()),
   hold: z.enum(HOLD_KEYS),
   keepPicking: z.boolean(),
+  dock: z.enum(DOCK_PLACES),
   notes: z.array(noteSchema),
   typing: typingSchema.optional(),
 });
@@ -152,7 +164,18 @@ export const draftReplySchema = z.discriminatedUnion('ok', [
 ]);
 export type DraftReply = z.infer<typeof draftReplySchema>;
 
-export const okReplySchema = z.object({ ok: z.boolean(), error: z.string().optional() });
+export const okReplySchema = z.object({
+  ok: z.boolean(),
+  error: z.string().optional(),
+  /** The picture just taken, so that the note box can show what was captured. */
+  picture: z
+    .object({
+      data: z.string().max(3_000_000),
+      type: z.string().max(40),
+      mark: rectSchema.optional(),
+    })
+    .optional(),
+});
 export type OkReply = z.infer<typeof okReplySchema>;
 
 export type PageBox = Extract<ContentMessage, { type: 'overlay/box' }>['box'];

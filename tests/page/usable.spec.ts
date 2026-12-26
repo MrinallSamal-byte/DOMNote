@@ -40,10 +40,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await check('notes');
       await page.getByRole('button', { name: /N1/ }).click();
       await check('note');
-      await page.getByRole('button', { name: '← Notes' }).click();
+      await page.getByRole('button', { name: 'All notes' }).click();
       await page.getByRole('button', { name: 'Make brief (2)' }).click();
       await check('brief');
-      await page.getByRole('button', { name: 'Results' }).click();
+      await page.getByRole('button', { name: 'Check' }).click();
       await check('results');
       await page.getByRole('button', { name: 'Settings' }).click();
       await check('settings');
@@ -60,7 +60,7 @@ test('a note can be made with the keyboard alone', async ({ fake, page }) => {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(fake.box.locator('header strong')).toHaveText('"Everything for your desk" heading');
+  await expect(fake.box.locator('header strong')).toHaveText('Everything for your desk');
   await page.keyboard.type('Make it shorter.');
   await page.keyboard.press('Control+Enter');
   await expect(fake.box).toBeHidden();

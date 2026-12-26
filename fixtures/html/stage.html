@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture Hall | Find your next stage</title>
+<!--
+  An invented site built the way many real ones are: a sticky bar, a headline with a tilted
+  word, a slideshow moved by a script and not by CSS, a running strip, cards that are links
+  all over through a stretched ::after, parts that fade in on scroll, and floating buttons.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fcf8f4; color: #1b1010; }
+  .bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 28px; height: 58px; padding: 0 44px; background: #1a0d0d; color: #fff; }
+  .bar .logo { font: 800 18px/1 Impact, system-ui, sans-serif; letter-spacing: .5px; display: flex; gap: 10px; align-items: center; margin-right: auto; }
+  .bar a { color: #e9dede; text-decoration: none; font-weight: 500; }
+  .bar a.here { color: #fff; border-bottom: 3px solid #fbb01f; }
+  .bar .cta { background: #fbb01f; color: #1b1010; padding: 7px 18px; border-radius: 5px; font-weight: 700; }
+  .bar svg { width: 26px; height: 26px; }
+  .hero { background: #b5162b; color: #fff; padding: 22px 120px 40px; display: grid; grid-template-columns: 1fr 500px; gap: 60px; min-height: 660px; }
+  .pill { display: inline-flex; gap: 10px; background: #fbb01f; color: #1b1010; padding: 7px 14px; border-radius: 3px; font: 700 12px/1.6 system-ui; letter-spacing: 1px; text-transform: uppercase; }
+  h1 { font: 400 104px/1.04 Impact, "Arial Narrow", system-ui, sans-serif; margin: 26px 0 0; text-transform: uppercase; }
+  h1 .tilt { display: inline-block; text-transform: none; color: #fbb01f; font: italic 700 112px/1 Georgia, serif; transform: rotate(-8deg) translateY(12px); }
+  .lead { font-size: 18px; max-width: 540px; }
+  .search { display: flex; background: #fff; border-radius: 5px; padding: 6px; width: 526px; box-shadow: 0 14px 26px rgb(0 0 0 / .2); }
+  .search input { flex: 1; border: 0; font: inherit; padding: 0 14px; outline: 0; }
+  .search button { width: 46px; height: 46px; border: 0; border-radius: 5px; background: #1b1010; color: #fff; }
+  .chips { display: flex; gap: 8px; margin: 12px 0 26px; }
+  .chips button { background: none; border: 1px solid #e08d98; color: #fff; padding: 5px 13px; border-radius: 3px; font: 600 12px/1.5 system-ui; }
+  .go { display: flex; gap: 16px; }
+  .go a { padding: 13px 28px; border-radius: 5px; font-weight: 700; text-decoration: none; }
+  .go .one { background: #fbb01f; color: #1b1010; }
+  .go .two { border: 2px solid #fff; color: #fff; }
+  .arch { position: relative; height: 625px; margin-top: 2px; }
+  .arch .back { position: absolute; inset: -20px -20px 20px 20px; background: #fbb01f; border-radius: 250px 250px 8px 8px; }
+  .arch .frame { position: absolute; inset: 0; overflow: hidden; border-radius: 250px 250px 8px 8px; }
+  .arch .slide { position: absolute; inset: 0; }
+  .arch .slide img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .arch .shade { position: absolute; inset: 0; background: linear-gradient(transparent 60%, rgb(0 0 0 / .5)); pointer-events: none; }
+  .arch .pause { position: absolute; right: 18px; bottom: 18px; width: 44px; height: 44px; background: rgb(0 0 0 / .55); border: 1px solid #aaa; color: #fff; border-radius: 6px; }
+  .strip { background: #1a0d0d; color: #fff; overflow: hidden; white-space: nowrap; font: 700 25px/61px Impact, system-ui, sans-serif; letter-spacing: 1px; }
+  .strip .run { display: inline-flex; gap: 36px; will-change: transform; }
+  .strip i { color: #fbb01f; font-style: normal; }
+  .up { padding: 72px 120px; }
+  .up .kick { color: #b5162b; font: italic 700 24px/1 Georgia, serif; transform: rotate(-3deg); display: inline-block; }
+  .up h2 { font: 400 62px/1.1 Impact, "Arial Narrow", system-ui, sans-serif; margin: 10px 0 26px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .event { position: relative; border: 1px solid #e3d8d0; border-radius: 10px; background: #fff; overflow: hidden; transition: transform .2s; }
+  .event:hover { transform: translateY(-4px); }
+  .event .pic { height: 170px; }
+  .event .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .event .body { padding: 16px 18px 20px; }
+  .event h3 { margin: 0 0 4px; font-size: 20px; }
+  .event h3 a { color: inherit; text-decoration: none; }
+  /* The whole card is the link. */
+  .event h3 a::after { content: ""; position: absolute; inset: 0; }
+  .event .fee { font-weight: 700; color: #b5162b; }
+  .event .save { position: absolute; right: 12px; top: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 0; background: #fff; }
+  .event .save svg { width: 18px; height: 18px; display: block; margin: auto; }
+  .fadein { opacity: 0; }
+  .quote { background: #1a0d0d; color: #fff; padding: 80px 120px; font: italic 30px/1.4 Georgia, serif; }
+  .tail { height: 700px; padding: 60px 120px; }
+  .ask { position: fixed; right: 26px; bottom: 26px; z-index: 40; background: #fff; border: 1px solid #ddd; border-radius: 22px; padding: 10px 18px; font-weight: 700; box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
+  .tryas { position: fixed; left: 14px; bottom: 16px; z-index: 40; background: #7d0f1e; color: #fff; border: 0; border-radius: 18px; padding: 8px 16px; font-weight: 600; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding: 22px 24px; } .up, .quote, .tail { padding-inline: 24px; } .grid { grid-template-columns: 1fr; } .bar a:not(.cta) { display: none; } h1 { font-size: 64px; } h1 .tilt { font-size: 70px; } .search { width: 100%; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="logo"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#b5162b"/><path d="M12 4l3 7h-6zM5 15l7-3 7 3-7 5z" fill="#fbb01f"/></svg>FIXTURE HALL</span>
+  <a class="here" href="#home">Home</a><a href="#events">Events</a><a href="#community">Community</a><a class="cta" href="#dash">Dashboard</a>
+</header>
+<section class="hero" id="home">
+  <div>
+    <a class="pill" href="#events" style="text-decoration:none"><span>● Competitions</span><span>·</span><span>Open now →</span></a>
+    <h1>Find your<br>next <span class="tilt">Stage</span></h1>
+    <p class="lead">Competitions, battles, workshops and showcases, with real dates, fees and judges before you register.</p>
+    <form class="search" onsubmit="return false"><input placeholder="Search events, city or style" aria-label="Search"><button aria-label="Go">→</button></form>
+    <div class="chips"><button>Offline</button><button>Online</button><button>Hybrid</button><button>Kolkata</button><button>Jaipur</button></div>
+    <div class="go"><a class="one" href="#join">Join free →</a><a class="two" href="#events">Browse all events</a></div>
+  </div>
+  <div class="arch">
+    <div class="back"></div>
+    <div class="frame" id="show"></div>
+    <button class="pause" aria-label="Pause slideshow">❚❚</button>
+  </div>
+</section>
+<div class="strip"><div class="run" id="run"></div></div>
+<section class="up" id="events">
+  <span class="kick">On stage soon</span>
+  <h2>Upcoming events</h2>
+  <div class="grid" id="grid"></div>
+</section>
+<section class="quote">“I found my crew here, two weeks before the finals.”</section>
+<section class="tail"><p>The end of the page.</p></section>
+<button class="tryas">⇄ Try as…</button>
+<button class="ask">✦ Ask us</button>
+<script>
+  const picture = (a, b, w = 500, h = 625) => 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="g" cx=".35" cy=".2" r="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${w * 0.55}" cy="${h * 0.42}" r="${w * 0.05}" fill="#f3d9b8"/><path d="M${w * 0.53} ${h * 0.46} L${w * 0.45} ${h * 0.66} L${w * 0.28} ${h * 0.86} M${w * 0.45} ${h * 0.66} L${w * 0.84} ${h * 0.62} M${w * 0.53} ${h * 0.5} L${w * 0.2} ${h * 0.4} M${w * 0.53} ${h * 0.5} L${w * 0.9} ${h * 0.45}" stroke="#f3d9b8" stroke-width="${w * 0.03}" fill="none" stroke-linecap="round"/></svg>`);
+  const slides = [['Dancers on a stage under the lights', '#c98d4f', '#120a0c'], ['A crew in a circle', '#4f7fc9', '#0a0c14'], ['A judge raising a card', '#6fae6a', '#0b120a']];
+  const show = document.getElementById('show');
+  slides.forEach(([alt, a, b], i) => {
+    const slide = document.createElement('div');
+    slide.className = 'slide';
+    slide.style.opacity = i ? 0 : 1;
+    slide.innerHTML = `<img alt="${alt}" src="${picture(a, b)}"><div class="shade"></div>`;
+    show.append(slide);
+  });
+  // Moved by a script, frame by frame, as animation libraries do: CSS knows nothing of it.
+  let at = 0;
+  const every = Number(new URLSearchParams(location.search).get('every') ?? 4000);
+  function next(to = (at + 1) % slides.length) {
+    const from = show.children[at], into = show.children[to];
+    at = to;
+    const start = performance.now();
+    (function step(now) {
+      const t = Math.min(1, (now - start) / 600);
+      into.style.opacity = t; into.style.transform = `translateX(${40 * (1 - t)}px)`;
+      from.style.opacity = 1 - t;
+      if (t < 1) requestAnimationFrame(step);
+    })(start);
+  }
+  window.next = next;
+  if (every) setInterval(next, every);
+  const words = ['Discover', 'Compete', 'Learn', 'Perform', 'Connect', 'Grow'];
+  const run = document.getElementById('run');
+  for (let n = 0; n < 4; n++) for (const word of words) run.insertAdjacentHTML('beforeend', `<span>${word.toUpperCase()}</span><i>◆</i>`);
+  let x = 0;
+  (function drift() { x = (x + 0.6) % (run.scrollWidth / 4); run.style.transform = `translateX(${-x}px)`; requestAnimationFrame(drift); })();
+  const events = [['Monsoon Battle', 'Kolkata · 14 Jan', '₹499', '#c9604f'], ['Classical Showcase', 'Jaipur · 21 Jan', '₹799', '#8d5fc0'], ['Street Finals', 'Pune · 2 Feb', 'Free', '#3f9c8c']];
+  document.getElementById('grid').innerHTML = events.map(([name, when, fee, colour]) => `<article class="event fadein"><div class="pic"><img alt="${name} poster" src="${picture(colour, '#150c10', 400, 200)}"></div><button class="save" aria-label="Save ${name}"><svg viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 018-3 4.5 4.5 0 018 3c0 6-8 11-8 11z" fill="none" stroke="#b5162b" stroke-width="2"/></svg></button><div class="body"><h3><a href="#${name.split(' ')[0]}">${name}</a></h3><p style="margin:0">${when}</p><p class="fee" style="margin:6px 0 0">${fee}</p></div></article>`).join('');
+  const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) e.target.animate([{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { duration: 500, fill: 'forwards' }); }, { threshold: 0.1 });
+  for (const el of document.querySelectorAll('.fadein')) seen.observe(el);
+</script>
+</body>
+</html>

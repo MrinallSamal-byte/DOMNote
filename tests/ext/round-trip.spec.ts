@@ -55,8 +55,10 @@ test('reply, follow-up, review, backup and restore', async () => {
   await expect(panel().getByTestId('tally')).toHaveText('2 of 3 done, 1 missed');
 
   // Review the first: a new picture of the page, then accept.
-  await panel().getByRole('button', { name: 'Review' }).click();
-  await panel().getByRole('button', { name: 'Go to page' }).click();
+  await panel()
+    .getByRole('button', { name: /^Review/ })
+    .click();
+  await panel().getByRole('button', { name: 'Look at the page' }).click();
   await expect
     .poll(async () => !!(await ext.notes())[0]?.nowImageId, { timeout: 30_000 })
     .toBe(true);
@@ -64,7 +66,9 @@ test('reply, follow-up, review, backup and restore', async () => {
   await expect(panel().getByRole('img', { name: 'N1 now' })).toBeVisible();
   await panel().getByRole('button', { name: 'Accept' }).click();
 
-  await panel().getByRole('button', { name: 'Results' }).click();
+  await panel()
+    .getByRole('button', { name: /^Check/ })
+    .click();
   await panel().getByRole('button', { name: 'Reopen all missed (1)' }).click();
   await panel().getByRole('button', { name: 'Make follow-up brief' }).click();
   await panel().getByRole('button', { name: 'Copy for AI' }).click();
@@ -136,7 +140,9 @@ test('the release build: sample page to copied brief, with no errors', async () 
   };
   watch(ext.panel);
   await ext.panel.reload();
-  await expect(ext.panel.getByRole('heading', { name: 'Point, write, hand over' })).toBeVisible();
+  await expect(
+    ext.panel.getByRole('heading', { name: 'Point at it. Say what should change.' }),
+  ).toBeVisible();
 
   const opened = ext.context.waitForEvent('page');
   await ext.panel.getByRole('button', { name: 'Try it on a sample page' }).click();

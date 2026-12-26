@@ -1,6 +1,7 @@
 // What the side panel knows, and how it keeps itself up to date.
 
 import { signal } from '@preact/signals';
+import { z } from 'zod';
 import {
   type OkReply,
   okReplySchema,
@@ -8,14 +9,15 @@ import {
   type PanelMessage,
   tabStateSchema,
 } from '../core/messages';
-import { originOf } from '../core/project';
+import { originOf, routeKey } from '../core/project';
 import type { Brief, Note, Project } from '../core/schema';
 import { openStore, type Store } from '../store/db';
 
 export type View =
   | { name: 'notes' }
   | { name: 'note'; id: string }
-  | { name: 'brief'; followUp?: boolean }
+  /** `only` starts with one note chosen instead of all that are waiting. */
+  | { name: 'brief'; only?: string }
   | { name: 'results'; briefId?: string }
   | { name: 'review'; briefId?: string }
   | { name: 'settings' };
@@ -25,7 +27,10 @@ export type Tab = {
   origin: string;
   problem: string;
   box: NonNullable<PageBox> | null;
-  picking: boolean;
+  /** The page's own part of its address, to show its notes first. */
+  route: string;
+  /** DOMNote is running on the page in this tab. */
+  running: boolean;
 };
 
 export type Data = {
@@ -54,6 +59,21 @@ export const data = signal<Data>({
 });
 export const view = signal<View>({ name: 'notes' });
 export const message = signal<string>('');
+/** Said for a few seconds, with a way back when there is one. */
+export const toast = signal<{ text: string; undo?: () => Promise<void> } | null>(null);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function say(text: string, undo?: () => Promise<void>): void {
+  toast.value = { text, ...(undo ? { undo } : {}) };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(
+    () => {
+      toast.value = null;
+    },
+    undo ? 10_000 : 4000,
+  );
+}
+
 /** Set when the user picks a project by hand, until they move to another tab. */
 let chosen: string | undefined;
 let store: Store;
@@ -95,7 +115,8 @@ async function activeTab(): Promise<Tab | undefined> {
     origin: originOf(state?.url ?? tab.url ?? ''),
     problem: typeof problem === 'string' ? problem : '',
     box: state?.box ?? null,
-    picking: state?.picking ?? false,
+    route: routeKey(state?.url ?? tab.url ?? ''),
+    running: !!state && !state.hidden,
   };
 }
 
@@ -150,8 +171,28 @@ export async function start(): Promise<void> {
     chosen = undefined;
     void reload();
   });
-  chrome.storage.onChanged.addListener((_changes, area) => {
-    if (area === 'session') void reload();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'session') return;
+    void reload();
+    if (changes.go) void follow(changes.go.newValue);
   });
   await reload();
+  // Opened from the page: go where it pointed.
+  await follow((await chrome.storage.session.get('go')).go);
+}
+
+const goSchema = z.object({ noteId: z.string().max(60), at: z.number() });
+let followed = 0;
+
+/** Shows the note whose tab was opened on the page. */
+async function follow(raw: unknown): Promise<void> {
+  const go = goSchema.safeParse(raw);
+  // A request from earlier has been seen to, by this panel or by the one before it.
+  if (!go.success || go.data.at === followed || Date.now() - go.data.at > 5000) return;
+  followed = go.data.at;
+  const note = go.data.noteId ? await store.getNote(go.data.noteId) : undefined;
+  if (!note) return;
+  chosen = note.projectId;
+  await reload();
+  show({ name: 'note', id: note.id });
 }

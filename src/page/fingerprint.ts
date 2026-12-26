@@ -298,6 +298,23 @@ export function nameOf(el: Element, mask: string): string | undefined {
   );
 }
 
+/**
+ * A box without a heading, named by what is in it: its first words, one part from the other,
+ * or else its picture. Left alone, the words of neighbours would run into each other.
+ */
+function partsOf(el: Element, mask: string): string | undefined {
+  if (el.childElementCount < 2) return undefined;
+  const parts: string[] = [];
+  for (const child of el.children) {
+    const text = child.localName === 'svg' ? '' : textOf(child, mask);
+    if (/[\p{L}\p{N}]/u.test(text)) parts.push(text);
+    if (parts.length === 3) break;
+  }
+  if (parts.length) return parts.join(' · ');
+  const picture = el.querySelector('img[alt]:not([alt=""])');
+  return picture ? nameOf(picture, mask) : undefined;
+}
+
 const KIND_WORDS: Record<string, string> = {
   a: 'link',
   button: 'button',
@@ -314,6 +331,13 @@ const KIND_WORDS: Record<string, string> = {
   select: 'dropdown',
   p: 'paragraph',
   li: 'list item',
+  strong: 'text',
+  em: 'text',
+  b: 'text',
+  i: 'text',
+  small: 'text',
+  picture: 'image',
+  figure: 'figure',
   ul: 'list',
   ol: 'list',
   nav: 'navigation',
@@ -334,11 +358,38 @@ const KIND_WORDS: Record<string, string> = {
   video: 'video',
 };
 
+const UTILITY =
+  /^(flex|grid|block|inline|hidden|relative|absolute|fixed|sticky|static|container|wrapper|inner|outer|row|col|cols|group|peer|isolate|truncate|uppercase|italic|underline|antialiased|transition|transform|border|rounded|shadow|visible|contents|table|prose|box|div|wrap)$/;
+
+/** A plain word out of an element's class names, such as "Hero" or "Price list". */
+export function classWord(el: Element): string {
+  for (const name of classesOf(el)) {
+    if (!/^[A-Za-z]+([-_]{1,2}[A-Za-z]+){0,2}$/.test(name) || name.length < 3) continue;
+    // Utility classes say how it looks, not what it is.
+    if (
+      UTILITY.test(name) ||
+      /^(is|has|js|w|h|m|p|text|bg|font|items|justify|self|space|gap|overflow|object|cursor|select|pointer|sr|not|min|max|z|top|left|right|bottom|inset|leading|tracking|whitespace|break|align|content|place|order|origin|ease|duration|delay|animate|scroll|snap|touch|will|ring|outline|divide|fill|stroke|from|via|to|flex|grid|col|row|inline)[-_]/.test(
+        name,
+      )
+    ) {
+      continue;
+    }
+    const words = name
+      .replace(/[-_]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase();
+    return cut((words[0]?.toUpperCase() ?? '') + words.slice(1), 24);
+  }
+  return '';
+}
+
 export function labelOf(el: Element, mask: string): string {
   const kind = KIND_WORDS[el.localName] ?? el.localName;
   // A box of many things is best named by its heading.
   const heading = el.children.length > 1 ? el.querySelector('h1,h2,h3,h4,h5,h6') : null;
-  const name = nameOf(el, mask) ?? (heading ? textOf(heading, mask) : textOf(el, mask));
+  const name =
+    nameOf(el, mask) ??
+    (heading ? textOf(heading, mask) : (partsOf(el, mask) ?? textOf(el, mask) ?? ''));
   if (!name) return kind;
   const short = name.length > 40 ? `${cut(name, 39)}…` : name;
   return `"${short}" ${kind}`;

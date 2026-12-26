@@ -2,9 +2,10 @@ import { useState } from 'preact/hooks';
 import { isLocalHost, originOf } from '../core/project';
 import type { Project } from '../core/schema';
 import { HOLD_KEYS, type HoldKeys, holdLabel, readSettings, type Settings } from '../core/settings';
-import { Back } from './common';
+import { Icon } from '../ui/icons';
+import { label, remarkOf, Tab } from './common';
 import { backupFile, download, importFile, slug } from './files';
-import { ask, choose, data, getStore, message, show } from './state';
+import { ask, choose, data, getStore, message, reload, say, show } from './state';
 
 const fail = (error: unknown) => {
   message.value = error instanceof Error ? error.message : 'That did not work.';
@@ -31,7 +32,8 @@ export function ImportButton() {
   };
   return (
     <>
-      <label class="button">
+      <label class="btn">
+        <Icon name="undo" />
         Import a project file
         <input
           type="file"
@@ -40,7 +42,11 @@ export function ImportButton() {
           onChange={(e) => void run(e.currentTarget.files?.[0])}
         />
       </label>
-      {result && <p role="status">{result}</p>}
+      {result && (
+        <p class="say good" role="status">
+          {result}
+        </p>
+      )}
     </>
   );
 }
@@ -61,11 +67,12 @@ function Keys() {
   };
   const mac = /Mac/.test(navigator.platform);
   return (
-    <>
+    <section class="block" aria-label="Picking">
       <h3>Picking</h3>
-      <label class="check">
+      <label class="row spread">
         <span>Hold to pick</span>
         <select
+          style={{ width: 'auto' }}
           value={settings.hold}
           onChange={(e) => void change({ hold: e.currentTarget.value as HoldKeys })}
         >
@@ -76,19 +83,29 @@ function Keys() {
           ))}
         </select>
       </label>
+      <p class="small">If these keys switch your keyboard's language, choose others.</p>
       <label class="check">
         <input
           type="checkbox"
           checked={settings.keepPicking}
           onChange={(e) => void change({ keepPicking: e.currentTarget.checked })}
         />
-        <span>Keep picking on without holding keys (Done stops it)</span>
+        <span>
+          Pick without holding keys
+          <span class="sub">Picking is then on from the start, until you press Done.</span>
+        </span>
       </label>
-      <p class="muted">
-        If these keys switch your keyboard language, choose others. {mac ? 'Option' : 'Alt'}+N opens
-        DOMNote; change that at chrome://extensions/shortcuts.
+      <p class="small">
+        {mac ? 'Option' : 'Alt'}+N opens DOMNote.{' '}
+        <button
+          type="button"
+          class="link"
+          onClick={() => void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' })}
+        >
+          Change it
+        </button>
       </p>
-    </>
+    </section>
   );
 }
 
@@ -113,12 +130,12 @@ function Masks({ project }: { project: Project }) {
       return;
     }
     await getStore().updateProject(project.id, (p) => ({ ...p, extraMasks }));
-    message.value = 'Saved.';
+    say('Hidden parts saved');
   };
   return (
-    <>
+    <section class="block" aria-label="Hidden parts">
       <h3>Hidden parts</h3>
-      <p class="muted">
+      <p class="small">
         Password, payment and one-time-code fields are always covered. To hide something else, add
         its CSS pattern on a line of its own, such as .customer-name.
       </p>
@@ -127,12 +144,12 @@ function Masks({ project }: { project: Project }) {
         value={text}
         onInput={(e) => setText(e.currentTarget.value)}
       />
-      <div class="row">
-        <button type="button" onClick={() => void save()}>
+      {text !== project.extraMasks.join('\n') && (
+        <button type="button" class="btn" onClick={() => void save()}>
           Save hidden parts
         </button>
-      </div>
-    </>
+      )}
+    </section>
   );
 }
 
@@ -210,16 +227,20 @@ function Addresses({ project }: { project: Project }) {
   };
 
   return (
-    <>
+    <section class="block" aria-label="Addresses">
       <h3>Addresses in this project</h3>
+      <p class="small">
+        Notes show on the same page at each of these, such as your own computer and the live site.
+      </p>
       <ul class="plain">
         {project.origins.map((origin) => (
-          <li key={origin} class="card">
+          <li key={origin}>
             <div class="row spread">
-              <span class="what">{origin}</span>
+              <span class="what">{origin.replace(/^chrome-extension:.*/, 'The sample page')}</span>
               {project.origins.length > 1 && (
                 <button
                   type="button"
+                  class="btn quiet"
                   aria-label={`Remove ${origin}`}
                   onClick={() => void remove(origin)}
                 >
@@ -244,12 +265,13 @@ function Addresses({ project }: { project: Project }) {
         <input
           type="url"
           class="grow"
+          style={{ width: 'auto' }}
           aria-label="Another address for this project"
           placeholder="https://shop.example"
           value={address}
           onInput={(e) => setAddress(e.currentTarget.value)}
         />
-        <button type="button" disabled={!address.trim()} onClick={() => void add()}>
+        <button type="button" class="btn" disabled={!address.trim()} onClick={() => void add()}>
           Add
         </button>
       </div>
@@ -266,6 +288,8 @@ function Addresses({ project }: { project: Project }) {
       {projects.length > 1 && (
         <div class="row">
           <select
+            class="grow"
+            style={{ width: 'auto' }}
             aria-label="Move these notes into"
             value={into}
             onChange={(e) => setInto(e.currentTarget.value)}
@@ -279,14 +303,66 @@ function Addresses({ project }: { project: Project }) {
                 </option>
               ))}
           </select>
-          <button type="button" disabled={!into} onClick={() => void move()}>
+          <button type="button" class="btn" disabled={!into} onClick={() => void move()}>
             Move
           </button>
         </div>
       )}
-    </>
+    </section>
   );
 }
+
+/** Notes that can still be brought back. */
+function Deleted() {
+  const list = data.value.deleted.filter((n) => !n.erased);
+  if (!list.length) return null;
+  const erase = async () => {
+    for (const note of list) await getStore().eraseNote(note.id);
+    say(`Erased ${list.length} ${list.length === 1 ? 'note' : 'notes'}`);
+  };
+  return (
+    <section class="block" aria-label="Deleted notes">
+      <h3>Deleted notes</h3>
+      <p class="small">They are erased a week after you delete them.</p>
+      <ul class="plain">
+        {list.map((note) => (
+          <li key={note.id} class="row" style={{ flexWrap: 'nowrap' }}>
+            <Tab note={note} />
+            <span class="grow sub one">{remarkOf(note)}</span>
+            <button
+              type="button"
+              class="btn quiet"
+              aria-label={`Bring back ${label(note)}`}
+              onClick={() =>
+                void getStore()
+                  .restoreNote(note.id)
+                  .then(() => say(`${label(note)} is back`))
+              }
+            >
+              <Icon name="undo" />
+              Bring back
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" class="btn quiet danger" onClick={() => void erase()}>
+        Erase them now
+      </button>
+    </section>
+  );
+}
+
+/** What is kept and what leaves, in the place where people look for it. */
+const About = () => (
+  <section class="block" aria-label="About DOMNote">
+    <h3>About DOMNote {chrome.runtime.getManifest().version}</h3>
+    <p class="small">
+      Everything stays in this browser. DOMNote has no server, no account and no analytics. Text
+      leaves only when you copy or save a brief, and pictures only in a package or a backup. On your
+      own development sites it reads that site's source maps to find the line of code.
+    </p>
+  </section>
+);
 
 export function SettingsView() {
   const { project, notes } = data.value;
@@ -295,9 +371,13 @@ export function SettingsView() {
   if (!project) {
     return (
       <>
-        <Back />
         <h2>Settings</h2>
-        <ImportButton />
+        <Keys />
+        <section class="block" aria-label="Backup">
+          <h3>Backup</h3>
+          <ImportButton />
+        </section>
+        <About />
       </>
     );
   }
@@ -318,55 +398,78 @@ export function SettingsView() {
   const remove = async () => {
     await getStore().deleteProject(project.id);
     show({ name: 'notes' });
+    await reload();
   };
+  const tidy = name.trim();
 
   return (
-    <div key={project.id}>
-      <Back />
+    <>
       <h2>Settings</h2>
-      <h3>Project name</h3>
-      <div class="row">
-        <input
-          type="text"
-          class="grow"
-          aria-label="Project name"
-          value={name}
-          maxLength={80}
-          onInput={(e) => setName(e.currentTarget.value)}
-        />
-        <button type="button" onClick={() => void rename()}>
-          Rename
-        </button>
-      </div>
       <Keys />
-      <Addresses project={project} />
-      <Masks project={project} />
-      <h3>Backup</h3>
-      <p class="muted">
-        Notes live only in this browser. Removing DOMNote deletes them, so keep a backup of anything
-        that matters.
-      </p>
-      <div class="row">
-        <button type="button" onClick={() => void backup()}>
-          Back up this project
-        </button>
-        <ImportButton />
-      </div>
-      <h3>Delete</h3>
-      {confirming ? (
+      <section class="block" aria-label="Project">
+        <h3>Project name</h3>
         <div class="row">
-          <button type="button" class="danger" onClick={() => void remove()}>
-            Yes, delete {notes.length} {notes.length === 1 ? 'note' : 'notes'}
-          </button>
-          <button type="button" onClick={() => setConfirming(false)}>
-            Keep them
+          <input
+            type="text"
+            class="grow"
+            style={{ width: 'auto' }}
+            aria-label="Project name"
+            value={name}
+            maxLength={80}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+          <button
+            type="button"
+            class="btn"
+            disabled={!tidy || tidy === project.name}
+            onClick={() => void rename()}
+          >
+            Rename
           </button>
         </div>
-      ) : (
-        <button type="button" class="danger" onClick={() => setConfirming(true)}>
-          Delete project
-        </button>
-      )}
-    </div>
+      </section>
+      <Addresses project={project} />
+      <Masks project={project} />
+      <Deleted />
+      <section class="block" aria-label="Backup">
+        <h3>Backup</h3>
+        <p class="small">
+          Notes live only in this browser, and removing DOMNote deletes them. A backup brings them
+          back, also on another computer.
+        </p>
+        <div class="row even">
+          <button type="button" class="btn" onClick={() => void backup()}>
+            <Icon name="save" />
+            Back up this project
+          </button>
+          <ImportButton />
+        </div>
+      </section>
+      <section class="block" aria-label="Delete project">
+        <h3>Delete project</h3>
+        {confirming ? (
+          <>
+            <p class="say bad">
+              This erases {notes.length === 1 ? 'the note' : `all ${notes.length} notes`} and every
+              brief of “{project.name}”. It cannot be undone.
+            </p>
+            <div class="row even">
+              <button type="button" class="btn danger" onClick={() => void remove()}>
+                Yes, delete {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+              </button>
+              <button type="button" class="btn" onClick={() => setConfirming(false)}>
+                Keep them
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" class="btn quiet danger" onClick={() => setConfirming(true)}>
+            <Icon name="trash" />
+            Delete project
+          </button>
+        )}
+      </section>
+      <About />
+    </>
   );
 }

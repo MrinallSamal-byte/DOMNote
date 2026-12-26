@@ -15,7 +15,7 @@ for (const width of [390, 320]) {
     const box = await page.getByRole('toolbar', { name: 'DOMNote' }).boundingBox();
     expect(box?.x).toBeGreaterThanOrEqual(0);
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-    for (const name of ['Element', 'Done']) {
+    for (const name of ['Part', 'Words', 'Area', 'Done']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
   });
@@ -130,7 +130,7 @@ test('a page opened from a file does not put its folders into the note', async (
 test('hovering on a development site names the component', async ({ fake, page }) => {
   await fake.open(`${VITE}/`);
   await page.getByRole('button', { name: 'Buy Pro' }).hover();
-  await expect(page.locator('domnote-overlay .tag')).toContainText('"Buy Pro" button · BuyButton');
+  await expect(page.locator('domnote-overlay .tag')).toHaveText(/^Buy ProButtonBuyButton\d+×\d+$/);
 });
 
 test.describe('side panel', () => {
@@ -168,12 +168,11 @@ test.describe('side panel', () => {
     const copied = await makeBrief(page);
     const id = /DN-\w{4}-1/.exec(copied)?.[0] ?? '';
 
-    await page.getByRole('button', { name: '← Notes' }).click();
-    await page.getByRole('button', { name: /N2/ }).click();
+    await page.getByRole('button', { name: /^Notes/ }).click();
+    await page.getByRole('button', { name: /The total ignores/ }).click();
     await page.getByRole('button', { name: 'Delete' }).click();
-    await page.getByRole('button', { name: 'Yes, delete N2' }).click();
 
-    await page.getByRole('button', { name: 'Results' }).click();
+    await page.getByRole('button', { name: /^Check/ }).click();
     await page.evaluate(() => navigator.clipboard.writeText(''));
     await page.getByRole('button', { name: `Copy ${id} again` }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
@@ -228,12 +227,12 @@ test.describe('side panel', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('textbox', { name: 'Extra parts to hide' }).fill('((');
     await page.getByRole('button', { name: 'Save hidden parts' }).click();
-    await expect(page.getByRole('status')).toHaveText(
+    await expect(page.getByRole('alert')).toHaveText(
       '“((” is not a CSS pattern DOMNote understands.',
     );
     await expect(page.getByRole('main')).not.toContainText('selector');
 
-    const button = page.locator('label.button');
+    const button = page.locator('label.btn');
     await page.getByRole('button', { name: 'Back up this project' }).focus();
     await page.keyboard.press('Tab');
     await expect(page.getByLabel('Import a project file')).toBeFocused();

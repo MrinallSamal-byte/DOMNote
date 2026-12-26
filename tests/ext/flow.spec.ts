@@ -65,6 +65,7 @@ test('5 notes over 3 pages in two browser sessions make one brief and one packag
   for (const word of ['one', 'two', 'three', 'four', 'five'])
     expect(clipboard).toContain(`> Note ${word}.`);
 
+  await ext.panel.getByText('Send the pictures too').click();
   const download = ext.panel.waitForEvent('download');
   await ext.panel.getByRole('button', { name: 'Save package' }).click();
   const files = unzipSync(readFileSync(await (await download).path()));
@@ -165,7 +166,7 @@ test('Go to page opens the page, shows the pin and takes a new picture', async (
 
   await ext.panel.bringToFront();
   await ext.panel.getByRole('button', { name: /N1 Bigger/ }).click();
-  await ext.panel.getByRole('button', { name: 'Go to page' }).click();
+  await ext.panel.getByRole('button', { name: 'Show on page' }).click();
   // Found by its address: the first "new page" the browser reports need not be this tab.
   const url = `${HTML}/index.html`;
   await expect
