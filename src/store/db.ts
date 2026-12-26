@@ -24,6 +24,8 @@ export type StoredImage = {
   width: number;
   height: number;
   bytes: ArrayBuffer;
+  /** Set only while the picture waits for its note. */
+  at?: string;
 };
 
 interface Db extends DBSchema {
@@ -232,6 +234,22 @@ export async function openStore(options: StoreOptions = {}) {
   }
 
   const getImage = (id: string) => db.get('images', id);
+
+  /** A picture taken at the pick, before there is a note for it to belong to. */
+  async function putPending(id: string, image: Omit<StoredImage, 'id' | 'noteId' | 'at'>) {
+    await db.put('images', { ...image, id, noteId: id, at: now() });
+  }
+
+  const dropImage = (id: string) => db.delete('images', id);
+
+  /** Pictures whose note was never saved, such as those of a closed tab. */
+  async function dropOldPending(before: string): Promise<void> {
+    const tx = db.transaction('images', 'readwrite');
+    for await (const cursor of tx.store) {
+      if (cursor.value.at && cursor.value.at < before) await cursor.delete();
+    }
+    await tx.done;
+  }
 
   async function listBriefs(projectId: string): Promise<Brief[]> {
     const all = await db.getAllFromIndex('briefs', 'projectId', projectId);
@@ -479,6 +497,9 @@ export async function openStore(options: StoreOptions = {}) {
     deleteNote,
     putImage,
     getImage,
+    putPending,
+    dropImage,
+    dropOldPending,
     listBriefs,
     findBrief,
     commitBriefs,

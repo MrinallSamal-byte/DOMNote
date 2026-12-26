@@ -117,34 +117,51 @@ it('says what to do when Chrome will not let DOMNote in', () => {
 
 it('full storage drops the picture, keeps the note and says why', async () => {
   const store = await openStore({ name: 'full-storage' });
-  const { note: saved } = await store.createNote(draft());
+  await store.putPending('pick:s1', {
+    type: 'image/webp',
+    width: 1,
+    height: 1,
+    bytes: new ArrayBuffer(1),
+  });
   const full = {
     ...store,
     putImage: async () => {
       throw new DOMException('full', 'QuotaExceededError');
     },
   };
-  const measure = {
-    ok: true,
-    viewport: { width: 100, height: 100 },
-    rect: { x: 0, y: 0, width: 10, height: 10 },
-    hide: [],
-  };
+  const local = new Map<string, unknown>();
   const platform = {
-    capture: async () => new Blob(),
-    compose: async () => ({ bytes: new ArrayBuffer(1), type: 'image/webp', width: 1, height: 1 }),
-    send: async () => measure,
-    wait: async () => undefined,
-    now: () => 0,
+    local: {
+      get: async (key: string) => local.get(key),
+      set: async (key: string, value: unknown) => void local.set(key, value),
+      remove: async (key: string) => void local.delete(key),
+    },
   } as Partial<Platform> as Platform;
+  const sent = draft();
 
-  const reply = await createHandlers(full, platform).takeShot(saved.id, 'before', {
-    tabId: 1,
-    url: saved.page.url,
+  const reply = await createHandlers(full, platform).content(
+    { type: 'note/draft', draft: sent, shot: 's1' },
+    { tabId: 1, url: sent.page.url },
+  );
+
+  expect(reply).toMatchObject({ ok: true });
+  const id = (reply as { note: { id: string } }).note.id;
+  await expect
+    .poll(async () => (await store.getNote(id))?.imageError)
+    .toBe('Storage is full, so the picture was not kept.');
+  expect((await store.getNote(id))?.remark).toBe(sent.remark);
+});
+
+it('a picture that waits for a note that never comes is cleared away after a day', async () => {
+  const store = await openStore({ name: 'old-pictures' });
+  await store.putPending('pick:s1', {
+    type: 'image/webp',
+    width: 1,
+    height: 1,
+    bytes: new ArrayBuffer(1),
   });
-
-  expect(reply).toEqual({ ok: false, error: 'Storage is full, so the picture was not kept.' });
-  const kept = await store.getNote(saved.id);
-  expect(kept?.remark).toBe(saved.remark);
-  expect(kept?.imageError).toBe('Storage is full, so the picture was not kept.');
+  await store.dropOldPending('2000-01-01T00:00:00.000Z');
+  expect(await store.getImage('pick:s1')).toBeTruthy();
+  await store.dropOldPending('2999-01-01T00:00:00.000Z');
+  expect(await store.getImage('pick:s1')).toBeUndefined();
 });

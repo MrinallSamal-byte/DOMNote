@@ -46,7 +46,13 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
       })
       .nullable(),
   }),
-  z.object({ type: z.literal('note/draft'), draft: noteDraftSchema }),
+  // `shot` names the picture taken when the element was picked.
+  z.object({
+    type: z.literal('note/draft'),
+    draft: noteDraftSchema,
+    shot: z.string().max(60).optional(),
+  }),
+  z.object({ type: z.literal('shot/discard'), shot: z.string().max(60) }),
   z.object({
     type: z.literal('note/patch'),
     id: z.string().max(60),
@@ -55,10 +61,11 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
     attach: attachSchema.optional(),
     places: z.array(placeSchema).min(1).max(12).optional(),
   }),
+  // For `pick`, the id is the one the page gave the picture: the note is not made yet.
   z.object({
     type: z.literal('shot/request'),
     noteId: z.string().max(60),
-    which: z.enum(['before', 'now']),
+    which: z.enum(['pick', 'now']),
   }),
   z.object({
     type: z.literal('typing/save'),
@@ -107,9 +114,9 @@ export const overlayMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('shot/measure'),
     noteId: z.string(),
-    which: z.enum(['before', 'now']),
+    which: z.enum(['pick', 'now']),
   }),
-  z.object({ type: z.literal('shot/after'), noteId: z.string(), which: z.enum(['before', 'now']) }),
+  z.object({ type: z.literal('shot/after'), noteId: z.string(), which: z.enum(['pick', 'now']) }),
 ]);
 export type OverlayMessage = z.infer<typeof overlayMessageSchema>;
 

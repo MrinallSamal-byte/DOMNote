@@ -178,7 +178,10 @@ export function startBackground(): void {
         channel.postMessage({ type: 'notes/changed', projectId });
         refreshPages();
       },
-    }).then((store) => ({ store, handlers: createHandlers(store, platform) }));
+    }).then(async (store) => {
+      await store.dropOldPending(new Date(Date.now() - 86_400_000).toISOString());
+      return { store, handlers: createHandlers(store, platform) };
+    });
     return opened;
   };
 

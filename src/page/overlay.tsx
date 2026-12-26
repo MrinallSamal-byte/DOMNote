@@ -37,11 +37,14 @@ import { px } from './px';
 import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
 import { CSS_TEXT } from './styles';
 import { editableText, editorStyle } from './text-edit';
+import { contentMark, isCovered, visibleRect } from './visible';
 
 type Outline = { x: number; y: number; width: number; height: number; kind: string };
 
 type BoxState = {
   id: string;
+  /** What was read when the element was picked. It is not read again when saving. */
+  picked: Picked;
   target: 'element' | 'elements' | 'text' | 'area' | 'page';
   /** In the same order as `places`. */
   elements: Element[];
@@ -55,6 +58,15 @@ type BoxState = {
   saving: boolean;
   armed: boolean;
   blurs: number;
+};
+
+type Picked = {
+  page: NoteDraft['page'];
+  screen: { width: number; height: number; dpr: number };
+  /** Names the picture taken at this moment. */
+  shot: string;
+  /** What the page's own code said about each element, on development sites. */
+  answers: ReturnType<typeof askProbe>[];
 };
 
 type Editor = { element: Element; from: string; value: string; style: Record<string, string> };
@@ -77,7 +89,13 @@ type View = {
   hidden: boolean;
 };
 
-type Held = { note: Note; elements: Element[]; range?: Range; area?: Rect };
+/** What a picture still to be taken is of, and what each part of it showed at the pick. */
+type Waiting = {
+  elements: Element[];
+  marks: string[];
+  range?: Range | undefined;
+  area?: Rect | undefined;
+};
 
 const START: View = {
   mode: 'idle',
@@ -118,7 +136,8 @@ export function createOverlay() {
   let notes: Note[] = [];
   let extraMasks: string[] = [];
   let devOrigins: string[] = [];
-  const held = new Map<string, Held>();
+  const waiting = new Map<string, Waiting>();
+  let shots = 0;
   const found = new Map<string, Found>();
   let boxes = 0;
   let hover: Element | null = null;
@@ -251,6 +270,8 @@ export function createOverlay() {
         checkRoute();
         if (!chrome.runtime?.id) retire();
       }, 1000),
+      // Things move without any change to the page's elements: slides, sticky bars.
+      window.setInterval(follow, 200),
     ];
   }
 
@@ -356,9 +377,9 @@ export function createOverlay() {
       }
       const at = found.get(note.id);
       if (!at?.element?.isConnected || at.state === 'lost') continue;
-      const rect = viewportRect(at.element);
-      if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth)
-        continue;
+      // No pin where the element cannot be seen: it would point at something else.
+      const rect = visibleRect(at.element);
+      if (!rect || (notes.length <= 60 && isCovered(at.element, rect))) continue;
       out.push({
         note,
         state: at.state,
@@ -369,9 +390,12 @@ export function createOverlay() {
     return out;
   }
 
+  /** Only the part that shows. A box of no size draws nothing. */
   function outlineOf(target: Element | Range, kind: string): Outline {
-    const r = viewportRect(target);
-    return { x: r.x, y: r.y, width: r.width, height: r.height, kind };
+    const r = 'startContainer' in target ? viewportRect(target) : visibleRect(target);
+    return r
+      ? { x: r.x, y: r.y, width: r.width, height: r.height, kind }
+      : { x: -9999, y: -9999, width: 0, height: 0, kind };
   }
 
   const components = new WeakMap<Element, string>();
@@ -383,6 +407,23 @@ export function createOverlay() {
       components.set(element, name);
     }
     return name;
+  }
+
+  let drawn = '';
+  function follow() {
+    const { box, pins: shown, mode } = view.value;
+    const tracked = box ? box.elements : mode === 'element' && hover ? [hover] : [];
+    const moving = [...found.values()].flatMap((f) => (f.element ? [f.element] : []));
+    if (!tracked.length && !shown.length && !moving.length) return;
+    const now = [...tracked, ...moving]
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${Math.round(r.x)},${Math.round(r.y)},${getComputedStyle(el).opacity}`;
+      })
+      .join(';');
+    if (now === drawn) return;
+    drawn = now;
+    scheduleRedraw();
   }
 
   function redraw() {
@@ -475,9 +516,48 @@ export function createOverlay() {
 
   const boxIsBusy = (box: BoxState) => box.draft.remark.trim() !== '' || !!box.draft.textEdit;
 
+  const pageNow = (): NoteDraft['page'] => ({
+    url: cleanUrl(location.href),
+    origin: originOf(location.href),
+    routeKey: routeKey(location.href).slice(0, 2000),
+    title: cleanText(document.title, LIMITS.short),
+  });
+
+  /**
+   * Reads the page and takes the picture at the moment of the pick. Later it may show
+   * something else: a slideshow moves on, a menu closes, another page is opened.
+   */
+  function readNow(elements: Element[], range?: Range, area?: Rect): Picked {
+    const shot = `${channel}-${++shots}`;
+    waiting.set(shot, { elements, marks: elements.map(contentMark), range, area });
+    conceal(true);
+    void send({ type: 'shot/request', noteId: shot, which: 'pick' })
+      .catch(() => undefined)
+      .finally(() => {
+        waiting.delete(shot);
+        conceal(false);
+      });
+    return {
+      page: pageNow(),
+      screen: {
+        width: Math.max(1, Math.round(innerWidth)),
+        height: Math.max(1, Math.round(innerHeight)),
+        dpr: Math.min(10, Math.max(0.1, devicePixelRatio || 1)),
+      },
+      shot,
+      answers: isDev() ? elements.map((el) => askProbe(el, channel)) : [],
+    };
+  }
+
+  const discard = (box: BoxState | null) => {
+    if (box) quietly({ type: 'shot/discard', shot: box.picked.shot });
+  };
+
   function openBox(next: Partial<BoxState> & Pick<BoxState, 'target' | 'elements'>) {
+    discard(view.value.box);
     const box: BoxState = {
       id: `${channel}-${++boxes}`,
+      picked: readNow(next.elements, next.range, next.area),
       places: next.elements.map((el) => fingerprint(el, extraMasks)),
       chain: [],
       draft: blank(),
@@ -519,9 +599,11 @@ export function createOverlay() {
         const elements =
           at === -1 ? [...box.elements, element] : box.elements.filter((e) => e !== element);
         if (!elements.length || elements.length > LIMITS.places) return;
+        discard(box);
         set({
           box: {
             ...box,
+            picked: readNow(elements),
             target: elements.length > 1 ? 'elements' : 'element',
             elements,
             places: elements.map((el) => fingerprint(el, extraMasks)),
@@ -550,6 +632,7 @@ export function createOverlay() {
     const found = editableText(element);
     if (found === null) return;
     const from = cleanText(found, 2000);
+    discard(view.value.box);
     set({
       box: null,
       editor: { element, from, value: from, style: editorStyle(element) },
@@ -603,6 +686,7 @@ export function createOverlay() {
     };
     if (view.value.box && boxIsBusy(view.value.box)) return;
     if (!done) {
+      discard(view.value.box);
       set({ box: null, outlines: [{ ...rect, kind: 'area' }] });
       return;
     }
@@ -695,7 +779,11 @@ export function createOverlay() {
         direction === 'up' ? current && parentOf(current) : box.chain[box.chain.length - 1];
       if (!current || !next || next === document.documentElement) return;
       const chain = direction === 'up' ? [...box.chain, current] : box.chain.slice(0, -1);
-      set({ box: { ...box, elements: [next], places: [fingerprint(next, extraMasks)], chain } });
+      discard(box);
+      const picked = readNow([next]);
+      set({
+        box: { ...box, picked, elements: [next], places: [fingerprint(next, extraMasks)], chain },
+      });
       redraw();
       reportBox();
       return;
@@ -861,6 +949,7 @@ export function createOverlay() {
   function closeBox() {
     clearTimeout(typingTimer);
     typingTimer = undefined;
+    discard(view.value.box);
     set({ box: null, outlines: [], tag: null });
     quietly({ type: 'typing/save', url: location.href.slice(0, 4000), typing: null });
     reportBox();
@@ -881,19 +970,6 @@ export function createOverlay() {
   }
 
   function draftNote(box: BoxState): NoteDraft {
-    // Read the elements again if they are all still there, else keep what was read at the pick.
-    const fresh = box.elements.length && box.elements.every((el) => el.isConnected);
-    const places = fresh
-      ? box.places.map((place, i) => {
-          const element = box.elements[i];
-          if (!element) return place;
-          return {
-            ...fingerprint(element, extraMasks),
-            ...(place.quote ? { quote: place.quote } : {}),
-            ...(place.isParent ? { isParent: true } : {}),
-          };
-        })
-      : box.places;
     const target =
       box.target === 'page' ? (box.draft.scope === 'site' ? 'site' : 'page') : box.target;
     return {
@@ -902,19 +978,9 @@ export function createOverlay() {
       remark: box.draft.remark.slice(0, LIMITS.remark),
       ...(box.draft.textEdit ? { textEdit: box.draft.textEdit } : {}),
       appliesTo: box.draft.appliesTo,
-      screen: {
-        mode: box.draft.screenMode,
-        width: Math.max(1, Math.round(innerWidth)),
-        height: Math.max(1, Math.round(innerHeight)),
-        dpr: Math.min(10, Math.max(0.1, devicePixelRatio || 1)),
-      },
-      page: {
-        url: cleanUrl(location.href),
-        origin: originOf(location.href),
-        routeKey: routeKey(location.href).slice(0, 2000),
-        title: cleanText(document.title, LIMITS.short),
-      },
-      places: places.slice(0, LIMITS.places),
+      screen: { mode: box.draft.screenMode, ...box.picked.screen },
+      page: box.picked.page,
+      places: box.places.slice(0, LIMITS.places),
       ...(box.area ? { area: box.area } : {}),
       errors: box.draft.kind === 'fix' ? box.draft.errors : [],
     };
@@ -926,7 +992,9 @@ export function createOverlay() {
     set({ box: { ...box, saving: true } });
     let reply: ReturnType<typeof draftReplySchema.parse>;
     try {
-      reply = draftReplySchema.parse(await send({ type: 'note/draft', draft: draftNote(box) }));
+      reply = draftReplySchema.parse(
+        await send({ type: 'note/draft', draft: draftNote(box), shot: box.picked.shot }),
+      );
     } catch {
       reply = { ok: false, error: 'DOMNote could not save the note. Your text is still here.' };
     }
@@ -935,15 +1003,8 @@ export function createOverlay() {
       return;
     }
     const { note } = reply;
-    const elements = box.elements;
-    held.set(note.id, {
-      note,
-      elements,
-      ...(box.range ? { range: box.range } : {}),
-      ...(box.area ? { area: box.area } : {}),
-    });
     notes = [...notes.filter((n) => n.id !== note.id), note];
-    const pinned = elements[0];
+    const pinned = box.elements[0];
     if (pinned) {
       note.attach = 'attached';
       found.set(note.id, { state: 'attached', element: pinned });
@@ -953,10 +1014,7 @@ export function createOverlay() {
     reportBox();
     redraw();
     toast(`Saved N${note.number}`);
-    // Ask the page script now, while the elements are certainly there.
-    const answers = isDev() ? elements.map((el) => askProbe(el, channel)) : [];
-    quietly({ type: 'shot/request', noteId: note.id, which: 'before' });
-    void lookUp(note.id, note.places, answers);
+    void lookUp(note.id, note.places, box.picked.answers);
   }
 
   /** Runs after saving and never holds it up. */
@@ -1011,24 +1069,34 @@ export function createOverlay() {
 
   // ---- Pictures ----
 
-  function shotRect(noteId: string): Rect | null {
-    const entry = held.get(noteId);
-    const note = entry?.note ?? notes.find((n) => n.id === noteId);
-    if (!note) return null;
-    if (note.target === 'page' || note.target === 'site') {
-      return { x: 0, y: 0, width: innerWidth, height: innerHeight };
+  /** What a picture should outline now, or why there is nothing right to outline. */
+  function shotRect(key: string, which: 'pick' | 'now'): Rect | string {
+    const window_ = { x: 0, y: 0, width: innerWidth, height: innerHeight };
+    let elements: Element[];
+    if (which === 'pick') {
+      const entry = waiting.get(key);
+      if (!entry) return 'The element was not on the page any more.';
+      if (entry.elements.some((el, i) => !el.isConnected || contentMark(el) !== entry.marks[i])) {
+        return 'The page changed what was there before the picture was taken.';
+      }
+      if (entry.area) {
+        const { area } = entry;
+        return { ...area, x: area.x - scrollX, y: area.y - scrollY };
+      }
+      if (entry.range?.startContainer.isConnected) return viewportRect(entry.range);
+      elements = entry.elements;
+      if (!elements.length) return window_;
+    } else {
+      const note = notes.find((n) => n.id === key);
+      if (note?.target === 'page' || note?.target === 'site') return window_;
+      const element = found.get(key)?.element;
+      elements = element ? [element] : [];
     }
-    if (entry?.area) {
-      return { ...entry.area, x: entry.area.x - scrollX, y: entry.area.y - scrollY };
-    }
-    if (entry?.range?.startContainer.isConnected) return viewportRect(entry.range);
-    let elements = entry?.elements.filter((el) => el.isConnected) ?? [];
-    if (!elements.length) {
-      const element = found.get(noteId)?.element;
-      elements = element?.isConnected ? [element] : [];
-    }
-    if (!elements.length) return null;
-    const rects = elements.map(viewportRect);
+    const rects = elements.flatMap((el) => {
+      const rect = visibleRect(el);
+      return rect && !isCovered(el, rect) ? [rect] : [];
+    });
+    if (!rects.length) return 'It was out of view or hidden when the picture was taken.';
     const x = Math.min(...rects.map((r) => r.left));
     const y = Math.min(...rects.map((r) => r.top));
     return {
@@ -1051,34 +1119,67 @@ export function createOverlay() {
       );
     });
 
-  const showHost = (shown: boolean) => {
-    host?.style.setProperty('visibility', shown ? 'visible' : 'hidden', 'important');
-  };
+  let revealTimer: number | undefined;
 
-  let restoreTimer: number | undefined;
+  /**
+   * Makes our own parts see-through for a picture. Not `visibility`, which would take the
+   * keyboard away from the note box.
+   */
+  function conceal(on: boolean) {
+    clearTimeout(revealTimer);
+    host?.style.setProperty('opacity', on ? '0' : '1', 'important');
+    // Never stay unseen if the picture's reply is lost.
+    if (on) revealTimer = window.setTimeout(() => conceal(false), 3000);
+  }
 
-  async function measure(noteId: string, after: boolean): Promise<MeasureReply> {
+  let stilled: Animation[] = [];
+
+  /** Holds the page's own animations still while it is measured and pictured. */
+  function still(on: boolean) {
+    if (on) {
+      stilled = document.getAnimations().filter((a) => a.playState === 'running');
+      for (const animation of stilled) animation.pause();
+    } else {
+      for (const animation of stilled) if (!view.value.frozen) animation.play();
+      stilled = [];
+    }
+  }
+
+  async function measure(
+    key: string,
+    which: 'pick' | 'now',
+    after: boolean,
+  ): Promise<MeasureReply> {
     if (!after) {
-      showHost(false);
-      // Never stay hidden if the second message is lost.
-      clearTimeout(restoreTimer);
-      restoreTimer = window.setTimeout(() => showHost(true), 4000);
+      conceal(true);
+      still(true);
       await painted();
     }
-    const rect = shotRect(noteId);
-    const reply: MeasureReply = rect
-      ? {
-          ok: true,
-          viewport: { width: innerWidth, height: innerHeight },
-          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-          hide: maskRects(extraMasks)
-            .slice(0, 2000)
-            .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
-        }
-      : { ok: false, error: 'The element was not on the page any more.' };
-    if (after) {
-      clearTimeout(restoreTimer);
-      showHost(true);
+    const rect = shotRect(key, which);
+    // While two fingers have zoomed in, the picture shows only that part of the window.
+    const zoom = window.visualViewport;
+    const zoomed = zoom && zoom.scale > 1.01 ? zoom : null;
+    const shift = (r: Rect) => ({
+      x: r.x - (zoomed?.offsetLeft ?? 0),
+      y: r.y - (zoomed?.offsetTop ?? 0),
+      width: r.width,
+      height: r.height,
+    });
+    const reply: MeasureReply =
+      typeof rect === 'string'
+        ? { ok: false, error: rect }
+        : {
+            ok: true,
+            viewport: {
+              width: zoomed?.width ?? innerWidth,
+              height: zoomed?.height ?? innerHeight,
+            },
+            rect: shift(rect),
+            hide: maskRects(extraMasks).slice(0, 2000).map(shift),
+          };
+    if (after || !reply.ok) {
+      still(false);
+      conceal(false);
     }
     return reply;
   }
@@ -1130,7 +1231,7 @@ export function createOverlay() {
       return { ok: true };
     }
     if (message.type === 'shot/measure' || message.type === 'shot/after') {
-      return measure(message.noteId, message.type === 'shot/after');
+      return measure(message.noteId, message.which, message.type === 'shot/after');
     }
     const fresh = !host;
     if (fresh && message.type === 'overlay/refresh') return { ok: false };

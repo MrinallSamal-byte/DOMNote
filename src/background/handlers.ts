@@ -14,7 +14,7 @@ import {
 } from '../core/messages';
 import { originOf, routeKey } from '../core/project';
 import type { Note, Project } from '../core/schema';
-import { planShot, sameRects } from '../core/shot';
+import { around, planShot, sameRects, stayed } from '../core/shot';
 import type { Store, StoredImage } from '../store/db';
 
 export type Sender = { tabId: number; url: string };
@@ -40,6 +40,10 @@ export type Platform = {
 };
 
 export type { TabState };
+
+class Moved extends Error {}
+
+const pending = (shot: string) => `pick:${shot}`;
 
 /** Chrome allows two captures a second. */
 const CAPTURE_GAP = 550;
@@ -86,59 +90,105 @@ export function createHandlers(store: Store, platform: Platform) {
     };
   }
 
-  async function takeShot(
-    noteId: string,
-    which: 'before' | 'now',
-    sender: Sender,
-  ): Promise<OkReply> {
+  /** One capture, with the page asked before and after where things were. */
+  async function capture(key: string, which: 'pick' | 'now', sender: Sender) {
     const wait = lastCapture + CAPTURE_GAP - platform.now();
     if (wait > 0) await platform.wait(wait);
 
     const measure = async (type: 'shot/measure' | 'shot/after') =>
-      measureReplySchema.parse(await platform.send(sender.tabId, { type, noteId, which }));
+      measureReplySchema.parse(await platform.send(sender.tabId, { type, noteId: key, which }));
 
     let after: MeasureReply | undefined;
+    const before = await measure('shot/measure');
+    if (!before.ok) throw new Error(before.error);
+    let picture: Blob;
     try {
-      const before = await measure('shot/measure');
-      if (!before.ok) throw new Error(before.error);
-      let picture: Blob;
-      try {
-        lastCapture = platform.now();
-        picture = await platform.capture(sender.tabId);
-      } finally {
-        // Always tell the page, so that it shows its own parts again.
-        after = await measure('shot/after').catch(() => undefined);
-      }
-      if (!after?.ok) throw new Error('The page changed while the picture was taken.');
-      // A field that moved during the capture could be uncovered, so drop the picture.
-      if (!sameRects(before.hide, after.hide) || !sameRects([before.rect], [after.rect])) {
-        throw new Error('The page moved while the picture was taken.');
-      }
-      const image = await platform.compose(picture, (size) =>
-        planShot({
-          viewport: before.viewport,
-          image: size,
-          rect: before.rect,
-          hide: [...before.hide, ...(after?.ok ? after.hide : [])],
-        }),
-      );
-      try {
-        await store.putImage(noteId, which, image);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-          throw new Error('Storage is full, so the picture was not kept.');
-        }
-        throw error;
-      }
+      lastCapture = platform.now();
+      picture = await platform.capture(sender.tabId);
+    } finally {
+      // Always tell the page, so that it shows its own parts again.
+      after = await measure('shot/after').catch(() => undefined);
+    }
+    if (!after) throw new Error('The page changed while the picture was taken.');
+    if (!after.ok) throw new Error(after.error);
+    // A field that moved during the capture could be uncovered, and an element that moved
+    // would be outlined in the wrong place, so both drop the picture.
+    if (
+      !sameRects(before.hide, after.hide) ||
+      !stayed(before.rect, after.rect) ||
+      before.viewport.width !== after.viewport.width ||
+      before.viewport.height !== after.viewport.height
+    ) {
+      throw new Moved('The page moved while the picture was taken.');
+    }
+    const rect = around(before.rect, after.rect);
+    const hide = [...before.hide, ...after.hide];
+    return platform.compose(picture, (size) =>
+      planShot({ viewport: before.viewport, image: size, rect, hide }),
+    );
+  }
+
+  async function takeShot(key: string, which: 'pick' | 'now', sender: Sender): Promise<OkReply> {
+    try {
+      // Something that moved once, such as a panel sliding in, has often stopped by now.
+      const image = await capture(key, which, sender).catch((error: unknown) => {
+        if (!(error instanceof Moved)) throw error;
+        return capture(key, which, sender);
+      });
+      if (which === 'pick') await store.putPending(pending(key), image);
+      else await keep(key, 'now', image);
       return { ok: true };
     } catch (error) {
       const message = shotProblem(error);
       // A failed picture never loses the note: it only says why.
-      if (which === 'before') {
-        await store.updateNote(noteId, (note) => ({ ...note, imageError: message }));
-      }
+      if (which === 'pick') await platform.local.set(pending(key), message);
       return { ok: false, error: message };
     }
+  }
+
+  async function keep(
+    noteId: string,
+    which: 'before' | 'now',
+    image: Omit<StoredImage, 'id' | 'noteId'>,
+  ): Promise<void> {
+    try {
+      await store.putImage(noteId, which, image);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+        throw new Error('Storage is full, so the picture was not kept.');
+      }
+      throw error;
+    }
+  }
+
+  /** Gives a saved note the picture that was taken when its element was picked. */
+  async function adopt(shot: string, noteId: string): Promise<void> {
+    const key = pending(shot);
+    try {
+      const image = await store.getImage(key);
+      if (!image) {
+        const why = await platform.local.get(key);
+        throw new Error(typeof why === 'string' ? why : 'The picture could not be taken.');
+      }
+      const { type, width, height, bytes } = image;
+      await keep(noteId, 'before', { type, width, height, bytes });
+    } catch (error) {
+      const message = shotProblem(error);
+      await store.updateNote(noteId, (note) => ({ ...note, imageError: message }));
+    }
+    await discard(shot);
+  }
+
+  async function discard(shot: string): Promise<void> {
+    await store.dropImage(pending(shot));
+    await platform.local.remove(pending(shot));
+  }
+
+  /** Pictures are taken and handed out one at a time, in the order they were asked for. */
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = queue.then(work);
+    queue = next.catch(() => undefined);
+    return next;
   }
 
   async function content(
@@ -178,6 +228,9 @@ export function createHandlers(store: Store, platform: Platform) {
         };
         const { note, project } = await store.createNote(draft);
         await platform.local.remove(typingKey(sender.url));
+        // The page is not kept waiting, and does not need to still be there.
+        const shot = message.shot;
+        if (shot) void inTurn(() => adopt(shot, note.id)).catch(() => undefined);
         return { ok: true, note, projectName: project.name };
       }
       case 'note/patch': {
@@ -196,11 +249,12 @@ export function createHandlers(store: Store, platform: Platform) {
         return { ok: true };
       }
       case 'shot/request': {
-        await ownNote(message.noteId, sender);
-        const next = queue.then(() => takeShot(message.noteId, message.which, sender));
-        queue = next.catch(() => undefined);
-        return next;
+        if (message.which === 'now') await ownNote(message.noteId, sender);
+        return inTurn(() => takeShot(message.noteId, message.which, sender));
       }
+      case 'shot/discard':
+        await inTurn(() => discard(message.shot));
+        return { ok: true };
       case 'typing/save':
         if (message.typing) await platform.local.set(typingKey(sender.url), message.typing);
         else await platform.local.remove(typingKey(sender.url));

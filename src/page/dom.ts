@@ -81,21 +81,26 @@ export function queryDeep(selector: string, start: Root = document): Element[] {
 /** The box in the top window's coordinates, adding the offsets of any frames. */
 export function viewportRect(target: Element | Range): DOMRect {
   const rect = target.getBoundingClientRect();
-  let { x, y } = rect;
+  let { x, y, width, height } = rect;
   const node = 'startContainer' in target ? target.startContainer : target;
   let view: Window | null = node.ownerDocument?.defaultView ?? null;
   try {
     while (view && view !== window && view.frameElement) {
-      const frame = view.frameElement;
+      const frame = view.frameElement as HTMLElement;
       const box = frame.getBoundingClientRect();
-      x += box.x + frame.clientLeft;
-      y += box.y + frame.clientTop;
+      // A frame can be drawn smaller or larger than it is laid out.
+      const sx = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+      const sy = frame.offsetHeight ? box.height / frame.offsetHeight : 1;
+      x = box.x + (frame.clientLeft + x) * sx;
+      y = box.y + (frame.clientTop + y) * sy;
+      width *= sx;
+      height *= sy;
       view = frame.ownerDocument.defaultView;
     }
   } catch {
     // A frame that stopped being same-origin: keep what we have.
   }
-  return new DOMRect(x, y, rect.width, rect.height);
+  return new DOMRect(x, y, width, height);
 }
 
 /** The deepest element an event happened on, through open shadow roots. */

@@ -61,6 +61,10 @@ export class Fake {
   private readonly busy = new Set<Promise<unknown>>();
   /** Set to make the next capture fail. */
   captureError: string | undefined;
+  /** Makes a capture late, as Chrome's limit of two a second can. */
+  captureDelay = 0;
+  /** Where the outline of the last picture was drawn, in the picture's own pixels. */
+  outline: { x: number; y: number; width: number; height: number } | undefined;
 
   private constructor(
     readonly context: BrowserContext,
@@ -93,6 +97,7 @@ export class Fake {
     return {
       capture: async () => {
         if (this.captureError) throw new Error(this.captureError);
+        if (this.captureDelay) await new Promise((done) => setTimeout(done, this.captureDelay));
         const png = await this.page.screenshot({ type: 'png' });
         return new Blob([new Uint8Array(png)], { type: 'image/png' });
       },
@@ -101,6 +106,7 @@ export class Fake {
         const png = Buffer.from(await picture.arrayBuffer());
         const plan = planFor(pngSize(png));
         if (!plan) throw new Error('The element was not on screen.');
+        this.outline = plan.outline;
         if (!this.composer || this.composer.isClosed()) {
           // Its own window: a hidden tab is slowed down so much that pictures queue up.
           const browser = this.context.browser();

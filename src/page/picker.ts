@@ -2,6 +2,7 @@
 // Only events made by a person count: a page cannot click for the user.
 
 import { allRoots, deepTarget, frameDocument, HOST_TAG, isElement } from './dom';
+import { seenAt } from './visible';
 
 export type PickMode = 'element' | 'text' | 'area' | 'idle';
 
@@ -17,6 +18,15 @@ export type PickerHandlers = {
   key: (event: KeyboardEvent, own: boolean) => boolean;
   scrolled: () => void;
 };
+
+/** The element a person sees under the mouse, which is not always the one that was hit. */
+function seenTarget(event: Event): Element | null {
+  const hit = deepTarget(event);
+  const { clientX, clientY } = event as MouseEvent;
+  // A click made with the keyboard has no place on screen.
+  if (!hit || (!clientX && !clientY)) return hit;
+  return seenAt(hit.ownerDocument, clientX, clientY) ?? hit;
+}
 
 const BLOCKED = [
   'pointerdown',
@@ -94,7 +104,7 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       const selecting = mode === 'text' && /down|up|touch/.test(event.type);
       if (!selecting) event.preventDefault();
 
-      const target = deepTarget(event);
+      const target = seenTarget(event);
       if (mode === 'area') {
         if (event.type === 'pointerdown' && mouse.button === 0) drag = at(mouse, view);
         if (event.type === 'pointerup' && drag) {
@@ -137,7 +147,7 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
         }
         if (mode !== 'element') return;
         if (isOwnEvent(event) || event.altKey) handlers.hover(null);
-        else handlers.hover(deepTarget(event));
+        else handlers.hover(seenTarget(event));
       },
       options,
     );

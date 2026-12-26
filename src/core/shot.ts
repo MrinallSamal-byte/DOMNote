@@ -93,6 +93,25 @@ export function planShot({ viewport, image, rect, hide }: ShotInput): ShotPlan |
   return { from, to, covers, outline: place(target) };
 }
 
+/** The smallest box around both. */
+export function around(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
+/** True when the element stayed close enough for one outline to be right for both. */
+export const stayed = (a: Rect, b: Rect): boolean =>
+  Math.abs(a.x - b.x) <= 8 &&
+  Math.abs(a.y - b.y) <= 8 &&
+  Math.abs(a.width - b.width) <= 8 &&
+  Math.abs(a.height - b.height) <= 8;
+
 /** True when nothing that must be hidden moved while the picture was taken. */
 export function sameRects(a: Rect[], b: Rect[]): boolean {
   if (a.length !== b.length) return false;
