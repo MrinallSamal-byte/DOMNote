@@ -1,0 +1,1224 @@
+// The part of DOMNote that runs on the page: picking, the note box and the pins. It never
+// touches the database. It sends what it found to the background.
+
+import { signal } from '@preact/signals';
+import { render } from 'preact';
+import { cleanText, cleanUrl } from '../core/clean';
+import {
+  draftReplySchema,
+  helloReplySchema,
+  type MeasureReply,
+  type OverlayMessage,
+  okReplySchema,
+  overlayMessageSchema,
+  type Typing,
+} from '../core/messages';
+import { isDevAddress, originOf, routeKey } from '../core/project';
+import type { Note, NoteDraft, Place, Rect, Source } from '../core/schema';
+import { LIMITS } from '../core/schema';
+import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
+import { allRoots, HOST_TAG, parentOf, queryDeep, viewportRect } from './dom';
+import { fingerprint, labelOf, visibleText } from './fingerprint';
+import { isMasked, maskRects, maskSelector } from './mask';
+import { type Draft, NoteBox } from './notebox';
+import { type PickMode, startPicker } from './picker';
+import { type Pin, Pins } from './pins';
+import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
+import { CSS_TEXT } from './styles';
+import { editableText, editorStyle } from './text-edit';
+
+type Outline = { x: number; y: number; width: number; height: number; kind: string };
+
+type BoxState = {
+  target: 'element' | 'elements' | 'text' | 'area' | 'page';
+  /** In the same order as `places`. */
+  elements: Element[];
+  places: Place[];
+  /** Elements stepped up from, so that arrow down can go back. */
+  chain: Element[];
+  range?: Range;
+  area?: Rect;
+  draft: Draft;
+  message?: string;
+  saving: boolean;
+  armed: boolean;
+  blurs: number;
+};
+
+type Editor = { element: Element; from: string; value: string; style: Record<string, string> };
+
+type View = {
+  mode: PickMode;
+  box: BoxState | null;
+  editor: Editor | null;
+  outlines: Outline[];
+  tag: { text: string; x: number; y: number } | null;
+  pins: Pin[];
+  openPin: number | null;
+  toast: string | null;
+  flash: Outline | null;
+  repin: string | null;
+  frozen: boolean;
+  stale: boolean;
+  hidden: boolean;
+};
+
+type Held = { note: Note; elements: Element[]; range?: Range; area?: Rect };
+
+const START: View = {
+  mode: 'idle',
+  box: null,
+  editor: null,
+  outlines: [],
+  tag: null,
+  pins: [],
+  openPin: null,
+  toast: null,
+  flash: null,
+  repin: null,
+  frozen: false,
+  stale: false,
+  hidden: false,
+};
+
+const BOX_WIDTH = 320;
+const MAX_AREA_PLACES = 8;
+
+export function createOverlay() {
+  const channel = `domnote-${crypto.randomUUID()}`;
+  const view = signal<View>(START);
+  const set = (patch: Partial<View>) => {
+    view.value = { ...view.value, ...patch };
+  };
+
+  let host: HTMLElement | null = null;
+  let shadow: ShadowRoot | null = null;
+  let layer: HTMLElement | null = null;
+  let picker: ReturnType<typeof startPicker> | null = null;
+  let observer: MutationObserver | null = null;
+  let timers: number[] = [];
+
+  let notes: Note[] = [];
+  let extraMasks: string[] = [];
+  let devOrigins: string[] = [];
+  const held = new Map<string, Held>();
+  const found = new Map<string, Found>();
+  let hover: Element | null = null;
+  let hoverChain: Element[] = [];
+  let lastRoute = routeKey(location.href);
+  let attachRun = 0;
+  let attachTimer: number | undefined;
+  let lastAttach = 0;
+  let typingTimer: number | undefined;
+  let toastTimer: number | undefined;
+  let frame = 0;
+
+  const send = (message: unknown): Promise<unknown> =>
+    chrome.runtime.sendMessage(message).catch((error: unknown) => {
+      if (!chrome.runtime?.id) set({ stale: true });
+      throw error;
+    });
+  const quietly = (message: unknown) => void send(message).catch(() => undefined);
+
+  const isDev = () => isDevAddress(location.href, devOrigins);
+  const mask = () => maskSelector(extraMasks);
+
+  function toast(text: string) {
+    set({ toast: text });
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => set({ toast: null }), 4000);
+  }
+
+  // ---- The layer ----
+
+  /** Above everything, and inside a modal dialog when one is open: the rest is inert then. */
+  function placeHost() {
+    if (!host) return;
+    const modal = [...document.querySelectorAll('dialog')].filter((d) => d.matches(':modal')).pop();
+    const parent = modal ?? document.documentElement;
+    if (host.parentNode === parent && host.matches(':popover-open')) return;
+    const focused = shadow?.activeElement as HTMLElement | null;
+    parent.append(host);
+    try {
+      if (host.matches(':popover-open')) host.hidePopover();
+      host.showPopover();
+    } catch {
+      // Without the top layer the high z-index still applies.
+    }
+    focused?.focus({ preventScroll: true });
+  }
+
+  function raise() {
+    if (!host?.matches(':popover-open')) return;
+    const focused = shadow?.activeElement as HTMLElement | null;
+    host.hidePopover();
+    host.showPopover();
+    focused?.focus({ preventScroll: true });
+  }
+
+  function mount() {
+    if (host) return;
+    host = document.createElement(HOST_TAG);
+    host.setAttribute('popover', 'manual');
+    host.style.cssText =
+      'all: initial !important; display: block !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; overflow: visible !important; pointer-events: none !important; z-index: 2147483647 !important;';
+    // Closed, so the page cannot reach in. Tests need to reach in.
+    shadow = host.attachShadow({ mode: __DOMNOTE_TEST__ ? 'open' : 'closed' });
+    const style = document.createElement('style');
+    style.textContent = CSS_TEXT;
+    layer = document.createElement('div');
+    layer.className = 'layer';
+    shadow.append(style, layer);
+    // Clicks inside DOMNote must not reach the page's "clicked outside" handlers.
+    for (const type of [
+      'pointerdown',
+      'pointerup',
+      'mousedown',
+      'mouseup',
+      'click',
+      'dblclick',
+      'contextmenu',
+      'wheel',
+      'input',
+      'touchstart',
+      'touchend',
+    ]) {
+      shadow.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
+    }
+    placeHost();
+    render(<App />, layer);
+
+    picker = startPicker({
+      mode: () => (view.value.editor ? 'idle' : view.value.mode),
+      frozen: () => view.value.frozen,
+      hover: onHover,
+      pick: onPick,
+      doublePick: onDoublePick,
+      text: onText,
+      area: onArea,
+      key: onKey,
+      scrolled: scheduleRedraw,
+    });
+
+    observer = new MutationObserver((records) => {
+      if (
+        records.every(
+          (r) =>
+            r.target === host ||
+            (r.target.contains(host) && r.addedNodes.length === 1 && r.addedNodes[0] === host),
+        )
+      )
+        return;
+      placeHost();
+      if (records.some((r) => r.type === 'attributes' && r.attributeName === 'open')) raise();
+      picker?.rescan();
+      checkRoute();
+      scheduleAttach();
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    window.addEventListener('popstate', checkRoute);
+    window.addEventListener('hashchange', checkRoute);
+    navigation()?.addEventListener('navigatesuccess', checkRoute);
+    window.addEventListener('pagehide', flushTyping);
+    timers = [
+      window.setInterval(() => {
+        checkRoute();
+        if (!chrome.runtime?.id) set({ stale: true, mode: 'idle', box: null, pins: [] });
+      }, 1000),
+    ];
+  }
+
+  const navigation = () => (window as unknown as { navigation?: EventTarget }).navigation;
+
+  function unmount(tell: boolean) {
+    picker?.stop();
+    observer?.disconnect();
+    for (const timer of timers) clearInterval(timer);
+    clearTimeout(attachTimer);
+    window.removeEventListener('popstate', checkRoute);
+    window.removeEventListener('hashchange', checkRoute);
+    navigation()?.removeEventListener('navigatesuccess', checkRoute);
+    window.removeEventListener('pagehide', flushTyping);
+    if (view.value.frozen) freeze(false);
+    if (layer) render(null, layer);
+    host?.remove();
+    host = shadow = layer = picker = observer = null;
+    view.value = START;
+    attachRun++;
+    if (tell) quietly({ type: 'overlay/closed' });
+  }
+
+  // ---- Notes on this page ----
+
+  async function hello(restore: boolean) {
+    const reply = helloReplySchema.parse(
+      await send({
+        type: 'overlay/hello',
+        url: location.href.slice(0, 4000),
+        title: document.title.slice(0, 500),
+      }),
+    );
+    notes = reply.notes;
+    extraMasks = reply.extraMasks;
+    devOrigins = reply.devOrigins;
+    if (isDev()) watchErrors(channel);
+    for (const id of [...found.keys()]) if (!notes.some((n) => n.id === id)) found.delete(id);
+    await runAttach();
+    if (restore && reply.typing && !view.value.box) restoreTyping(reply.typing);
+  }
+
+  function checkRoute() {
+    const route = routeKey(location.href);
+    if (route === lastRoute) return;
+    lastRoute = route;
+    found.clear();
+    set({ pins: [], openPin: null });
+    // Let the new route draw before looking for its notes.
+    window.setTimeout(() => void hello(false).catch(() => undefined), 100);
+  }
+
+  /** At most twice a second while the page changes. */
+  function scheduleAttach() {
+    if (attachTimer !== undefined || !notes.length) return;
+    const wait = Math.max(0, lastAttach + 500 - performance.now());
+    attachTimer = window.setTimeout(() => {
+      attachTimer = undefined;
+      void runAttach();
+    }, wait);
+  }
+
+  /** In slices, so that a page with many notes stays smooth. */
+  async function runAttach() {
+    const run = ++attachRun;
+    lastAttach = performance.now();
+    const attacher: Attacher = createAttacher(extraMasks);
+    let slice = performance.now();
+    for (const note of notes) {
+      if (run !== attachRun) return;
+      if (note.places.length === 0) continue;
+      const result = attacher(note);
+      found.set(note.id, result);
+      if (note.attach !== result.state) {
+        note.attach = result.state;
+        quietly({ type: 'note/patch', id: note.id, attach: result.state });
+      }
+      if (performance.now() - slice > 30) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        slice = performance.now();
+      }
+    }
+    if (run === attachRun) redraw();
+  }
+
+  function pins(): Pin[] {
+    const out: Pin[] = [];
+    let pageNotes = 0;
+    for (const note of notes) {
+      if (note.places.length === 0) {
+        out.push({ note, state: 'attached', x: 8 + 30 * pageNotes++, y: 8 });
+        continue;
+      }
+      const at = found.get(note.id);
+      if (!at?.element?.isConnected || at.state === 'lost') continue;
+      const rect = viewportRect(at.element);
+      if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth)
+        continue;
+      out.push({
+        note,
+        state: at.state,
+        x: Math.max(2, Math.min(rect.right - 13, innerWidth - 34)),
+        y: Math.max(2, Math.min(rect.top - 13, innerHeight - 30)),
+      });
+    }
+    return out;
+  }
+
+  function outlineOf(target: Element | Range, kind: string): Outline {
+    const r = viewportRect(target);
+    return { x: r.x, y: r.y, width: r.width, height: r.height, kind };
+  }
+
+  function redraw() {
+    frame = 0;
+    const { box, mode } = view.value;
+    const outlines: Outline[] = [];
+    let tag: View['tag'] = null;
+    if (box) {
+      if (box.range) outlines.push(outlineOf(box.range, 'selected'));
+      else if (box.area) {
+        outlines.push({
+          x: box.area.x - scrollX,
+          y: box.area.y - scrollY,
+          width: box.area.width,
+          height: box.area.height,
+          kind: 'area',
+        });
+      } else if (box.target !== 'page') {
+        for (const el of box.elements) if (el.isConnected) outlines.push(outlineOf(el, 'selected'));
+      }
+    } else if (mode === 'element' && hover?.isConnected) {
+      const outline = outlineOf(hover, 'hover');
+      outlines.push(outline);
+      tag = {
+        text: labelOf(hover, mask()),
+        x: Math.max(0, outline.x),
+        y: outline.y > 24 ? outline.y - 22 : outline.y + outline.height + 4,
+      };
+    }
+    set({ outlines, tag, pins: pins() });
+  }
+
+  function scheduleRedraw() {
+    if (!frame) frame = requestAnimationFrame(redraw);
+  }
+
+  // ---- Picking ----
+
+  function setMode(mode: PickMode) {
+    if (mode === view.value.mode) return;
+    set({ mode, repin: mode === 'idle' ? null : view.value.repin });
+    hover = null;
+    redraw();
+    quietly({ type: 'overlay/mode', picking: mode !== 'idle' });
+  }
+
+  function onHover(element: Element | null) {
+    if (view.value.box || element === hover) return;
+    // A hover chosen with the arrow keys stays until the mouse leaves it.
+    if (element && hoverChain.length && hover?.contains(element)) return;
+    hover = element;
+    hoverChain = [];
+    scheduleRedraw();
+  }
+
+  const blank = (patch: Partial<Draft> = {}): Draft => ({
+    kind: 'change',
+    remark: '',
+    appliesTo: 'unset',
+    screenMode: 'any',
+    errors: [],
+    scope: 'page',
+    ...patch,
+  });
+
+  const boxIsBusy = (box: BoxState) => box.draft.remark.trim() !== '' || !!box.draft.textEdit;
+
+  function openBox(next: Partial<BoxState> & Pick<BoxState, 'target' | 'elements'>) {
+    const box: BoxState = {
+      places: next.elements.map((el) => fingerprint(el, extraMasks)),
+      chain: [],
+      draft: blank(),
+      saving: false,
+      armed: false,
+      blurs: 0,
+      ...next,
+    };
+    set({ box, editor: null, openPin: null });
+    redraw();
+    reportBox();
+  }
+
+  function reportBox() {
+    const box = view.value.box;
+    quietly({
+      type: 'overlay/box',
+      box: box
+        ? {
+            title: titleOf(box).slice(0, 300),
+            similar: box.target === 'element' ? (box.places[0]?.similar ?? 1) : 1,
+            kind: box.draft.kind,
+            remark: box.draft.remark,
+          }
+        : null,
+    });
+  }
+
+  function onPick(element: Element, add: boolean) {
+    const { box, repin } = view.value;
+    if (repin) {
+      void pinAgain(repin, element);
+      return;
+    }
+    if (box) {
+      if (add && (box.target === 'element' || box.target === 'elements')) {
+        const at = box.elements.indexOf(element);
+        const elements =
+          at === -1 ? [...box.elements, element] : box.elements.filter((e) => e !== element);
+        if (!elements.length || elements.length > LIMITS.places) return;
+        set({
+          box: {
+            ...box,
+            target: elements.length > 1 ? 'elements' : 'element',
+            elements,
+            places: elements.map((el) => fingerprint(el, extraMasks)),
+          },
+        });
+        redraw();
+        reportBox();
+        return;
+      }
+      if (box.elements.includes(element)) return;
+      if (boxIsBusy(box)) {
+        // Moving a written remark to another element would be too easy to miss.
+        set({ box: { ...box, message: 'Save or cancel this note first.' } });
+        return;
+      }
+    }
+    hover = null;
+    openBox({ target: 'element', elements: [element] });
+  }
+
+  function onDoublePick(element: Element) {
+    const { box } = view.value;
+    if (box && (boxIsBusy(box) || box.target !== 'element')) return;
+    if (isMasked(element, mask())) return;
+    const from = editableText(element);
+    if (from === null) return;
+    set({
+      box: null,
+      editor: { element, from, value: from, style: editorStyle(element) },
+      outlines: [],
+      tag: null,
+    });
+    reportBox();
+  }
+
+  function finishEdit(keep: boolean) {
+    const editor = view.value.editor;
+    if (!editor) return;
+    set({ editor: null });
+    if (!editor.element.isConnected) return;
+    const to = editor.value.trim();
+    const changed = keep && to !== '' && to !== editor.from;
+    openBox({
+      target: 'element',
+      elements: [editor.element],
+      draft: blank(changed ? { textEdit: { from: editor.from, to } } : {}),
+    });
+    if (changed) keepTyping();
+  }
+
+  function onText(range: Range) {
+    if (view.value.box && boxIsBusy(view.value.box)) return;
+    const node = range.commonAncestorContainer;
+    const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    if (!element || isMasked(element, mask())) return;
+    const lead = element.ownerDocument.createRange();
+    lead.selectNodeContents(element);
+    lead.setEnd(range.startContainer, range.startOffset);
+    const trail = element.ownerDocument.createRange();
+    trail.selectNodeContents(element);
+    trail.setStart(range.endContainer, range.endOffset);
+    const quote = {
+      text: cleanText(range.toString(), 1000),
+      before: cleanText(lead.toString().slice(-80), 200).slice(-40),
+      after: cleanText(trail.toString(), 40),
+    };
+    const place = { ...fingerprint(element, extraMasks), quote };
+    openBox({ target: 'text', elements: [element], places: [place], range });
+  }
+
+  function onArea(start: { x: number; y: number }, end: { x: number; y: number }, done: boolean) {
+    const rect = {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      width: Math.abs(end.x - start.x),
+      height: Math.abs(end.y - start.y),
+    };
+    if (view.value.box && boxIsBusy(view.value.box)) return;
+    if (!done) {
+      set({ box: null, outlines: [{ ...rect, kind: 'area' }] });
+      return;
+    }
+    if (rect.width < 8 || rect.height < 8) {
+      set({ outlines: [] });
+      return;
+    }
+    const { parent, inside } = elementsIn(rect);
+    if (!parent) return;
+    const elements = [parent, ...inside.filter((el) => el !== parent)];
+    const places = elements.map((el, i) => ({
+      ...fingerprint(el, extraMasks),
+      ...(i === 0 ? { isParent: true } : {}),
+    }));
+    openBox({
+      target: 'area',
+      elements,
+      places,
+      area: { ...rect, x: rect.x + scrollX, y: rect.y + scrollY },
+    });
+  }
+
+  /** The largest elements at least 60% inside the area, and their closest shared parent. */
+  function elementsIn(area: Rect): { parent: Element | null; inside: Element[] } {
+    const chosen: { el: Element; size: number }[] = [];
+    const taken = new Set<Element>();
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.localName === HOST_TAG || (el.parentElement && taken.has(el.parentElement))) {
+        taken.add(el);
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      const size = r.width * r.height;
+      if (size < 16) continue;
+      const w = Math.min(r.right, area.x + area.width) - Math.max(r.left, area.x);
+      const h = Math.min(r.bottom, area.y + area.height) - Math.max(r.top, area.y);
+      if (w <= 0 || h <= 0 || (w * h) / size < 0.6) continue;
+      chosen.push({ el, size });
+      taken.add(el);
+    }
+    const inside = chosen
+      .sort((a, b) => b.size - a.size)
+      .slice(0, MAX_AREA_PLACES)
+      .map((c) => c.el);
+    const middle = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
+    let parent: Element | null = inside[0] ? parentOf(inside[0]) : middle;
+    while (parent && !inside.every((el) => parent?.contains(el))) parent = parent.parentElement;
+    return { parent: parent ?? document.body, inside };
+  }
+
+  function openPage() {
+    const { box } = view.value;
+    if (box && boxIsBusy(box)) return;
+    openBox({ target: 'page', elements: [], places: [] });
+  }
+
+  function step(direction: 'up' | 'down') {
+    const { box } = view.value;
+    if (box) {
+      if (box.target !== 'element') return;
+      const current = box.elements[0];
+      const next =
+        direction === 'up' ? current && parentOf(current) : box.chain[box.chain.length - 1];
+      if (!current || !next || next === document.documentElement) return;
+      const chain = direction === 'up' ? [...box.chain, current] : box.chain.slice(0, -1);
+      set({ box: { ...box, elements: [next], places: [fingerprint(next, extraMasks)], chain } });
+      redraw();
+      reportBox();
+      return;
+    }
+    if (!hover) return;
+    const next = direction === 'up' ? parentOf(hover) : hoverChain.pop();
+    if (!next || next === document.documentElement) return;
+    if (direction === 'up') hoverChain.push(hover);
+    hover = next;
+    redraw();
+  }
+
+  // ---- Keys ----
+
+  function onKey(event: KeyboardEvent, own: boolean): boolean {
+    const { mode, box, editor } = view.value;
+    if (event.altKey && event.shiftKey && event.code === 'KeyF') {
+      freeze(!view.value.frozen);
+      return true;
+    }
+    if (editor) {
+      if (event.key === 'Escape') finishEdit(false);
+      else if (event.key === 'Enter' && !event.shiftKey) finishEdit(true);
+      else return false;
+      return true;
+    }
+    const inBox = own && shadow?.activeElement?.localName === 'textarea';
+    if (box && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      void save();
+      return true;
+    }
+    if (box && event.key === 'Escape') {
+      onEscape(box);
+      return true;
+    }
+    if (
+      inBox &&
+      box &&
+      !box.draft.remark &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+    ) {
+      step(event.key === 'ArrowUp' ? 'up' : 'down');
+      return true;
+    }
+    if (own || mode === 'idle') return false;
+    if (event.key === 'Escape') {
+      setMode('idle');
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    const focused = document.activeElement;
+    if (focused?.matches('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))
+      return false;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      if (!hover && !box) return false;
+      step(event.key === 'ArrowUp' ? 'up' : 'down');
+      return true;
+    }
+    const key = event.key.toLowerCase();
+    if (key === 'e') setMode('element');
+    else if (key === 't') setMode('text');
+    else if (key === 'a') setMode('area');
+    else if (key === 'p') openPage();
+    else return false;
+    return true;
+  }
+
+  function freeze(on: boolean) {
+    set({ frozen: on });
+    for (const animation of document.getAnimations()) {
+      if (on) animation.pause();
+      else animation.play();
+    }
+    if (on) toast('The page is frozen. Press Alt+Shift+F to release it.');
+    else set({ toast: null });
+  }
+
+  // ---- The note box ----
+
+  function change(patch: Partial<Draft>) {
+    const { box } = view.value;
+    if (!box) return;
+    const draft = { ...box.draft, ...patch };
+    if (patch.kind === 'fix' && box.draft.kind !== 'fix') {
+      draft.errors = isDev() ? readErrors(channel).slice(-LIMITS.errors) : [];
+    }
+    const { message: _gone, ...rest } = box;
+    set({ box: { ...rest, draft, armed: false } });
+    keepTyping();
+  }
+
+  function typingOf(box: BoxState): Typing | null {
+    if (!boxIsBusy(box)) return null;
+    return {
+      kind: box.draft.kind,
+      remark: box.draft.remark,
+      ...(box.draft.textEdit ? { textEdit: box.draft.textEdit } : {}),
+      target: box.target === 'page' ? box.draft.scope : 'element',
+      selector: box.places[0]?.selector ?? '',
+    };
+  }
+
+  function flushTyping() {
+    clearTimeout(typingTimer);
+    typingTimer = undefined;
+    const { box } = view.value;
+    if (box)
+      quietly({ type: 'typing/save', url: location.href.slice(0, 4000), typing: typingOf(box) });
+  }
+
+  function keepTyping() {
+    clearTimeout(typingTimer);
+    typingTimer = window.setTimeout(flushTyping, 250);
+  }
+
+  function restoreTyping(typing: Typing) {
+    const draft = blank({
+      kind: typing.kind,
+      remark: typing.remark,
+      ...(typing.textEdit ? { textEdit: typing.textEdit } : {}),
+    });
+    if (typing.target !== 'element') {
+      openBox({
+        target: 'page',
+        elements: [],
+        places: [],
+        draft: { ...draft, scope: typing.target },
+      });
+      return;
+    }
+    const element = queryDeep(typing.selector)[0];
+    if (element) openBox({ target: 'element', elements: [element], draft });
+    else {
+      openBox({
+        target: 'page',
+        elements: [],
+        places: [],
+        draft,
+        message: 'The element you were writing about is not here now.',
+      });
+    }
+  }
+
+  function closeBox() {
+    clearTimeout(typingTimer);
+    typingTimer = undefined;
+    set({ box: null, outlines: [], tag: null });
+    quietly({ type: 'typing/save', url: location.href.slice(0, 4000), typing: null });
+    reportBox();
+  }
+
+  function onEscape(box: BoxState) {
+    if (!boxIsBusy(box) || box.armed) closeBox();
+    else set({ box: { ...box, armed: true, message: 'Press Esc again to throw this note away.' } });
+  }
+
+  function lostFocus() {
+    // Wait for the focus to land somewhere.
+    window.setTimeout(() => {
+      const { box } = view.value;
+      if (!box || box.saving || document.activeElement === host || !document.hasFocus()) return;
+      set({ box: { ...box, blurs: box.blurs + 1 } });
+    }, 50);
+  }
+
+  function draftNote(box: BoxState): NoteDraft {
+    // Read the elements again if they are all still there, else keep what was read at the pick.
+    const fresh = box.elements.length && box.elements.every((el) => el.isConnected);
+    const places = fresh
+      ? box.places.map((place, i) => {
+          const element = box.elements[i];
+          if (!element) return place;
+          return {
+            ...fingerprint(element, extraMasks),
+            ...(place.quote ? { quote: place.quote } : {}),
+            ...(place.isParent ? { isParent: true } : {}),
+          };
+        })
+      : box.places;
+    const target =
+      box.target === 'page' ? (box.draft.scope === 'site' ? 'site' : 'page') : box.target;
+    return {
+      kind: box.draft.kind,
+      target,
+      remark: box.draft.remark.slice(0, LIMITS.remark),
+      ...(box.draft.textEdit ? { textEdit: box.draft.textEdit } : {}),
+      appliesTo: box.draft.appliesTo,
+      screen: {
+        mode: box.draft.screenMode,
+        width: Math.max(1, Math.round(innerWidth)),
+        height: Math.max(1, Math.round(innerHeight)),
+        dpr: Math.min(10, Math.max(0.1, devicePixelRatio || 1)),
+      },
+      page: {
+        url: cleanUrl(location.href),
+        origin: originOf(location.href),
+        routeKey: routeKey(location.href).slice(0, 2000),
+        title: cleanText(document.title, LIMITS.short),
+      },
+      places: places.slice(0, LIMITS.places),
+      ...(box.area ? { area: box.area } : {}),
+      errors: box.draft.kind === 'fix' ? box.draft.errors : [],
+    };
+  }
+
+  async function save() {
+    const { box } = view.value;
+    if (!box || box.saving || !boxIsBusy(box)) return;
+    set({ box: { ...box, saving: true } });
+    let reply: ReturnType<typeof draftReplySchema.parse>;
+    try {
+      reply = draftReplySchema.parse(await send({ type: 'note/draft', draft: draftNote(box) }));
+    } catch {
+      reply = { ok: false, error: 'DOMNote could not save the note. Your text is still here.' };
+    }
+    if (!reply.ok) {
+      set({ box: { ...box, saving: false, message: reply.error } });
+      return;
+    }
+    const { note } = reply;
+    const elements = box.elements;
+    held.set(note.id, {
+      note,
+      elements,
+      ...(box.range ? { range: box.range } : {}),
+      ...(box.area ? { area: box.area } : {}),
+    });
+    notes = [...notes.filter((n) => n.id !== note.id), note];
+    const pinned = elements[0];
+    if (pinned) {
+      note.attach = 'attached';
+      found.set(note.id, { state: 'attached', element: pinned });
+    }
+    clearTimeout(typingTimer);
+    set({ box: null, outlines: [], tag: null });
+    reportBox();
+    redraw();
+    toast(`Saved N${note.number}`);
+    // Ask the page script now, while the elements are certainly there.
+    const answers = isDev() ? elements.map((el) => askProbe(el, channel)) : [];
+    quietly({ type: 'shot/request', noteId: note.id, which: 'before' });
+    void lookUp(note.id, note.places, answers);
+  }
+
+  /** Runs after saving and never holds it up. */
+  async function lookUp(id: string, places: Place[], answers: ReturnType<typeof askProbe>[]) {
+    if (!answers.some(Boolean)) return;
+    const sources: Source[] = [];
+    for (const [i, place] of places.entries()) {
+      const answer = answers[i];
+      const source = answer ? await resolveSource(answer, location.href).catch(() => null) : null;
+      sources.push(source ? { ...source, clues: place.source.clues } : place.source);
+    }
+    const framework = answers.find((a) => a)?.framework;
+    quietly({ type: 'note/patch', id, sources, ...(framework ? { framework } : {}) });
+  }
+
+  // ---- Re-pinning ----
+
+  async function pinAgain(noteId: string, element: Element) {
+    const note = notes.find((n) => n.id === noteId);
+    set({ repin: null, openPin: null });
+    if (!note?.places.length) return;
+    const old = pinPlace(note);
+    const next: Place = {
+      ...fingerprint(element, extraMasks),
+      ...(old?.quote ? { quote: old.quote } : {}),
+      ...(old?.isParent ? { isParent: true } : {}),
+    };
+    const places = note.places.map((p) => (p === old ? next : p));
+    const answers = isDev()
+      ? places.map((p) => (p === next ? askProbe(element, channel) : null))
+      : [];
+    const reply = okReplySchema.parse(await send({ type: 'note/patch', id: noteId, places }));
+    if (!reply.ok) return;
+    note.places = places;
+    note.attach = 'attached';
+    found.set(noteId, { state: 'attached', element });
+    redraw();
+    toast(`N${note.number} is pinned here`);
+    await lookUp(noteId, places, answers);
+  }
+
+  function confirmPlace(noteId: string) {
+    const element = found.get(noteId)?.element;
+    if (element) void pinAgain(noteId, element);
+  }
+
+  function repick(noteId: string) {
+    set({ repin: noteId, openPin: null, box: null });
+    setMode('element');
+    toast('Click the right element.');
+  }
+
+  // ---- Pictures ----
+
+  function shotRect(noteId: string): Rect | null {
+    const entry = held.get(noteId);
+    const note = entry?.note ?? notes.find((n) => n.id === noteId);
+    if (!note) return null;
+    if (note.target === 'page' || note.target === 'site') {
+      return { x: 0, y: 0, width: innerWidth, height: innerHeight };
+    }
+    if (entry?.area) {
+      return { ...entry.area, x: entry.area.x - scrollX, y: entry.area.y - scrollY };
+    }
+    if (entry?.range?.startContainer.isConnected) return viewportRect(entry.range);
+    let elements = entry?.elements.filter((el) => el.isConnected) ?? [];
+    if (!elements.length) {
+      const element = found.get(noteId)?.element;
+      elements = element?.isConnected ? [element] : [];
+    }
+    if (!elements.length) return null;
+    const rects = elements.map(viewportRect);
+    const x = Math.min(...rects.map((r) => r.left));
+    const y = Math.min(...rects.map((r) => r.top));
+    return {
+      x,
+      y,
+      width: Math.max(...rects.map((r) => r.right)) - x,
+      height: Math.max(...rects.map((r) => r.bottom)) - y,
+    };
+  }
+
+  /** Two frames, so the browser has painted without our own parts. */
+  const painted = () =>
+    new Promise<void>((resolve) => {
+      const fallback = setTimeout(resolve, 200);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          clearTimeout(fallback);
+          resolve();
+        }),
+      );
+    });
+
+  const showHost = (shown: boolean) => {
+    host?.style.setProperty('visibility', shown ? 'visible' : 'hidden', 'important');
+  };
+
+  let restoreTimer: number | undefined;
+
+  async function measure(noteId: string, after: boolean): Promise<MeasureReply> {
+    if (!after) {
+      showHost(false);
+      // Never stay hidden if the second message is lost.
+      clearTimeout(restoreTimer);
+      restoreTimer = window.setTimeout(() => showHost(true), 4000);
+      await painted();
+    }
+    const rect = shotRect(noteId);
+    const reply: MeasureReply = rect
+      ? {
+          ok: true,
+          viewport: { width: innerWidth, height: innerHeight },
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+          hide: maskRects(extraMasks)
+            .slice(0, 2000)
+            .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
+        }
+      : { ok: false, error: 'The element was not on the page any more.' };
+    if (after) {
+      clearTimeout(restoreTimer);
+      showHost(true);
+    }
+    return reply;
+  }
+
+  // ---- Going to a note ----
+
+  async function flash(noteId: string, takeNow: boolean) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!notes.some((n) => n.id === noteId)) await hello(false);
+      else await runAttach();
+      const note = notes.find((n) => n.id === noteId);
+      const element = found.get(noteId)?.element;
+      if (note && (element || note.places.length === 0)) break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const note = notes.find((n) => n.id === noteId);
+    if (!note) return;
+    const at = found.get(noteId);
+    if (note.places.length && (!at?.element || at.state === 'lost')) {
+      toast(`N${note.number} is not on this page.`);
+      return;
+    }
+    at?.element?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    await painted();
+    if (takeNow) await send({ type: 'shot/request', noteId, which: 'now' });
+    if (at?.element) {
+      set({ flash: outlineOf(at.element, 'flash') });
+      window.setTimeout(() => set({ flash: null }), 2000);
+    }
+    redraw();
+  }
+
+  // ---- Messages ----
+
+  async function handle(message: OverlayMessage): Promise<unknown> {
+    if (message.type === 'overlay/stop') {
+      unmount(false);
+      return { ok: true };
+    }
+    if (message.type === 'shot/measure' || message.type === 'shot/after') {
+      return measure(message.noteId, message.type === 'shot/after');
+    }
+    const fresh = !host;
+    mount();
+    switch (message.type) {
+      case 'overlay/start':
+        await hello(fresh);
+        if (message.picking) setMode('element');
+        break;
+      case 'overlay/refresh':
+        await hello(false);
+        break;
+      case 'overlay/flash':
+        await flash(message.noteId, message.takeNow);
+        break;
+      case 'overlay/repin':
+        await hello(false);
+        repick(message.noteId);
+        break;
+      case 'overlay/save-box':
+        change({ kind: message.kind, remark: message.remark, appliesTo: message.appliesTo });
+        await save();
+        return { ok: !view.value.box };
+    }
+    return { ok: true };
+  }
+
+  // ---- The view ----
+
+  function titleOf(box: BoxState): string {
+    if (box.target === 'page') return box.draft.scope === 'site' ? 'Whole site' : 'Whole page';
+    if (box.target === 'area') return 'An area';
+    if (box.target === 'text') return `Text “${box.places[0]?.quote?.text ?? ''}”`;
+    if (box.target === 'elements') return `${box.elements.length} elements`;
+    return box.places[0]?.label ?? 'Element';
+  }
+
+  function boxPosition(box: BoxState): { left: number; top: number } {
+    const first = box.elements[0];
+    const rect = box.area
+      ? new DOMRect(box.area.x - scrollX, box.area.y - scrollY, box.area.width, box.area.height)
+      : box.range
+        ? viewportRect(box.range)
+        : first?.isConnected
+          ? viewportRect(first)
+          : null;
+    const height = Math.min(380, innerHeight - 16);
+    if (!rect || box.target === 'page') {
+      return {
+        left: Math.max(8, (innerWidth - BOX_WIDTH) / 2),
+        top: Math.max(8, (innerHeight - height) / 3),
+      };
+    }
+    const right = rect.right + 12;
+    const left = rect.left - BOX_WIDTH - 12;
+    const x =
+      right + BOX_WIDTH <= innerWidth - 8
+        ? right
+        : left >= 8
+          ? left
+          : Math.min(rect.left, innerWidth - BOX_WIDTH - 8);
+    const beside = x === right || x === left;
+    const below = rect.bottom + 12;
+    const y = beside ? rect.top : below + height <= innerHeight ? below : rect.top - height - 12;
+    return { left: Math.max(8, x), top: Math.max(8, Math.min(y, innerHeight - height - 8)) };
+  }
+
+  function Toolbar() {
+    const { mode, frozen } = view.value;
+    const button = (text: string, label: string, pressed: boolean, act: () => void) => (
+      <button
+        type="button"
+        aria-pressed={pressed}
+        title={label}
+        aria-label={label}
+        onClick={(e) => e.isTrusted && act()}
+      >
+        {text}
+      </button>
+    );
+    if (mode === 'idle') {
+      return (
+        <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
+          {button('Add note', 'Add note', false, () => setMode('element'))}
+          {button('×', 'Hide DOMNote on this page', false, () => unmount(true))}
+        </div>
+      );
+    }
+    return (
+      <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
+        {button('Element', 'Note an element (E)', mode === 'element', () => setMode('element'))}
+        {button('Text', 'Note selected words (T)', mode === 'text', () => setMode('text'))}
+        {button('Area', 'Note an area (A)', mode === 'area', () => setMode('area'))}
+        {button('Page', 'Note the whole page (P)', false, openPage)}
+        {button('Done', 'Stop picking (Esc)', false, () => {
+          if (view.value.box && !boxIsBusy(view.value.box)) closeBox();
+          setMode('idle');
+        })}
+        <span class="hint">{frozen ? 'Page frozen' : 'Hold Alt to use the page'}</span>
+      </div>
+    );
+  }
+
+  function App() {
+    const state = view.value;
+    if (state.stale) {
+      return (
+        <div class="panel toast" role="alert">
+          DOMNote was updated. Reload this page to go on.
+        </div>
+      );
+    }
+    const { box, editor } = state;
+    return (
+      <>
+        {state.outlines.map((o, i) => (
+          <div
+            key={`${i}-${o.kind}`}
+            class={`outline ${o.kind}`}
+            style={{ left: o.x, top: o.y, width: o.width, height: o.height }}
+          />
+        ))}
+        {state.tag && (
+          <div class="tag" style={{ left: state.tag.x, top: state.tag.y }}>
+            {state.tag.text}
+          </div>
+        )}
+        {state.flash && (
+          <div
+            class="flash"
+            style={{
+              left: state.flash.x - 4,
+              top: state.flash.y - 4,
+              width: state.flash.width + 8,
+              height: state.flash.height + 8,
+            }}
+          />
+        )}
+        <Pins
+          pins={state.pins}
+          open={state.openPin}
+          setOpen={(openPin) => set({ openPin })}
+          confirm={confirmPlace}
+          repick={repick}
+        />
+        {editor && (
+          <textarea
+            class="editor"
+            aria-label="New text"
+            ref={(node) => {
+              if (node && shadow?.activeElement !== node) {
+                node.focus({ preventScroll: true });
+                node.select();
+              }
+            }}
+            value={editor.value}
+            maxLength={2000}
+            style={{
+              ...editor.style,
+              left: viewportRect(editor.element).x,
+              top: viewportRect(editor.element).y,
+              width: Math.max(120, viewportRect(editor.element).width + 8),
+              height: Math.max(28, viewportRect(editor.element).height + 4),
+            }}
+            onInput={(e) => set({ editor: { ...editor, value: e.currentTarget.value } })}
+            onBlur={() => finishEdit(true)}
+          />
+        )}
+        {box && (
+          <NoteBox
+            key={box.target}
+            title={titleOf(box)}
+            draft={box.draft}
+            similar={box.target === 'element' ? (box.places[0]?.similar ?? 1) : 1}
+            width={innerWidth}
+            isPage={box.target === 'page'}
+            canStep={box.target === 'element'}
+            message={box.message}
+            saving={box.saving}
+            position={boxPosition(box)}
+            change={change}
+            save={() => void save()}
+            cancel={closeBox}
+            step={step}
+            lostFocus={lostFocus}
+            usePanel={box.blurs >= 2}
+            typeInPanel={() => {
+              reportBox();
+              toast('Write the note in the DOMNote side panel.');
+            }}
+          />
+        )}
+        <Toolbar />
+        {state.toast && (
+          <div class="panel toast" role="status">
+            {state.toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return {
+    listen() {
+      chrome.runtime.onMessage.addListener((raw, sender, respond) => {
+        // Only the extension itself gives orders.
+        if (sender.id !== chrome.runtime.id) return false;
+        const message = overlayMessageSchema.safeParse(raw);
+        if (!message.success) return false;
+        void handle(message.data).then(respond, () => respond({ ok: false }));
+        return true;
+      });
+    },
+    /** For the page tests: the text of the whole page as DOMNote reads it. */
+    pageText: () =>
+      allRoots()
+        .map((root) => ('body' in root ? visibleText(root.body, mask(), 100_000) : ''))
+        .join(' '),
+  };
+}
