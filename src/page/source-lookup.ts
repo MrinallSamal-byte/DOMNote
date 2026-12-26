@@ -109,8 +109,8 @@ async function loadMap(
   url: string,
   origin: string,
   spend: () => boolean,
+  signal: AbortSignal,
 ): Promise<TraceMap | null> {
-  const signal = AbortSignal.timeout(TIME_LIMIT);
   if (!spend()) return null;
   const script = await readText(url, signal);
   const comments = [...script.matchAll(/[#@]\s*sourceMappingURL=([^\s'"*]+)/g)];
@@ -153,16 +153,21 @@ export async function resolveSource(answer: ProbeAnswer, pageUrl: string): Promi
   const origin = new URL(pageUrl).origin;
   let budget = MAX_FETCHES;
   const spend = () => budget-- > 0;
-  const deadline = Date.now() + TIME_LIMIT;
+  // One limit for the whole lookup, not one per request.
+  const signal = AbortSignal.timeout(TIME_LIMIT);
 
   const stacks = answer.levels.map((level) => (level.stack ? parseStack(level.stack) : []));
   const server = stacks.flat().filter((f) => frameKind(f, origin) === 'next-server');
-  const fromServer = server.length && spend() ? await askNext(server, origin) : new Map();
+  const fromServer = server.length && spend() ? await askNext(server, origin, signal) : new Map();
 
   const fromScript = async (frame: RawFrame): Promise<Loc | null> => {
     let map = maps.get(frame.url);
     if (!map) {
-      map = loadMap(frame.url, origin, spend).catch(() => null);
+      map = loadMap(frame.url, origin, spend, signal).catch(() => {
+        // A failed download may work for the next note.
+        maps.delete(frame.url);
+        return null;
+      });
       maps.set(frame.url, map);
     }
     const loaded = await map;
@@ -188,7 +193,7 @@ export async function resolveSource(answer: ProbeAnswer, pageUrl: string): Promi
       }
     }
     for (const frame of stacks[i] ?? []) {
-      if (loc || Date.now() > deadline) break;
+      if (loc || signal.aborted) break;
       const kind = frameKind(frame, origin);
       if (kind === 'next-server') loc = fromServer.get(frameKey(frame)) ?? undefined;
       else if (kind === 'script') loc = (await fromScript(frame)) ?? undefined;
@@ -201,14 +206,18 @@ export async function resolveSource(answer: ProbeAnswer, pageUrl: string): Promi
 const frameKey = (f: RawFrame) => `${f.url}:${f.line}:${f.column}`;
 
 /** Next.js resolves its own server frames. The address is internal, so failures are quiet. */
-async function askNext(frames: RawFrame[], origin: string): Promise<Map<string, Loc>> {
+async function askNext(
+  frames: RawFrame[],
+  origin: string,
+  signal: AbortSignal,
+): Promise<Map<string, Loc>> {
   const out = new Map<string, Loc>();
   const unique = [...new Map(frames.map((f) => [frameKey(f), f])).values()].slice(0, 40);
   try {
     const response = await fetch(`${origin}/__nextjs_original-stack-frames`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(TIME_LIMIT),
+      signal,
       body: JSON.stringify({
         frames: unique.map((f) => ({
           file: f.url,

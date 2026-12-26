@@ -22,8 +22,8 @@ import { fingerprint, labelOf, visibleText } from './fingerprint';
 import { isMasked, maskRects, maskSelector } from './mask';
 import { type Draft, NoteBox } from './notebox';
 import { type PickMode, startPicker } from './picker';
-import { px } from './px';
 import { type Pin, Pins } from './pins';
+import { px } from './px';
 import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
 import { CSS_TEXT } from './styles';
 import { editableText, editorStyle } from './text-edit';
@@ -86,7 +86,9 @@ const BOX_WIDTH = 320;
 const MAX_AREA_PLACES = 8;
 
 export function createOverlay() {
-  const channel = `domnote-${crypto.randomUUID()}`;
+  // Not randomUUID: that is missing on plain http sites other than localhost.
+  const random = crypto.getRandomValues(new Uint32Array(3));
+  const channel = `domnote-${[...random].map((n) => n.toString(36)).join('-')}`;
   const view = signal<View>(START);
   const set = (patch: Partial<View>) => {
     view.value = { ...view.value, ...patch };

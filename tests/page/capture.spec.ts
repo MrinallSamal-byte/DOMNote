@@ -9,12 +9,16 @@ async function sample(fake: Fake, page: Page, imageId: string, points: { x: numb
   const reader = await page.context().newPage();
   const colours = await reader.evaluate(
     async ([data, type, at]) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:${type};base64,${data}`)).blob());
+      const bitmap = await createImageBitmap(
+        await (await fetch(`data:${type};base64,${data}`)).blob(),
+      );
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const context = canvas.getContext('2d');
       if (!context) throw new Error('no canvas');
       context.drawImage(bitmap, 0, 0);
-      return at.map((p) => Array.from(context.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data.slice(0, 3)));
+      return at.map((p) =>
+        Array.from(context.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data.slice(0, 3)),
+      );
     },
     [Buffer.from(image.bytes).toString('base64'), image.type, points] as const,
   );
@@ -140,13 +144,27 @@ test.describe('hidden parts', () => {
 
     await expect.poll(async () => (await fake.notes()).length).toBe(6);
     const saved = JSON.stringify(await fake.notes());
-    for (const secret of ['hunter2', '4242 4242', '246810', 'keep this private', 'secret-balance', 'someone@fixture', '987']) {
-      const found = secret === '987' ? /(?<!\d)987(?!\d)/.test(saved.replace(/"(x|y|width|height)":[\d.]+/g, '')) : saved.includes(secret);
+    for (const secret of [
+      'hunter2',
+      '4242 4242',
+      '246810',
+      'keep this private',
+      'secret-balance',
+      'someone@fixture',
+      '987',
+    ]) {
+      const found =
+        secret === '987'
+          ? /(?<!\d)987(?!\d)/.test(saved.replace(/"(x|y|width|height)":[\d.]+/g, ''))
+          : saved.includes(secret);
       expect(found, secret).toBe(false);
     }
   });
 
-  test('page text that looks like a key or an address is hidden in the note', async ({ fake, page }) => {
+  test('page text that looks like a key or an address is hidden in the note', async ({
+    fake,
+    page,
+  }) => {
     await fake.open(`${HTML}/cart.html`);
     await page.getByText('Questions? Write to').click();
     await fake.write('Reword.');
@@ -166,7 +184,9 @@ test('ten notes in quick succession all get a picture or a reason', async ({ fak
     await fake.write(`Note number ${i + 1}.`);
   }
   await expect
-    .poll(async () => (await fake.notes()).filter((n) => n.imageId || n.imageError).length, { timeout: 40_000 })
+    .poll(async () => (await fake.notes()).filter((n) => n.imageId || n.imageError).length, {
+      timeout: 40_000,
+    })
     .toBe(10);
   const notes = await fake.notes();
   expect(notes.map((n) => n.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);

@@ -23,18 +23,23 @@ for (const url of pages) {
       const all: Element[] = [...document.body.querySelectorAll('*')].filter(
         (el) => !['SCRIPT', 'STYLE', 'NEXTJS-PORTAL'].includes(el.tagName),
       );
-      for (const el of [...all]) if (el.shadowRoot) all.push(...el.shadowRoot.querySelectorAll('*'));
+      for (const el of [...all])
+        if (el.shadowRoot) all.push(...el.shadowRoot.querySelectorAll('*'));
       let seed = 11;
       const random = () => {
         seed = (seed * 48271) % 2147483647;
         return seed / 2147483647;
       };
-      const chosen = all.length <= 200 ? all : Array.from({ length: 200 }, () => all[Math.floor(random() * all.length)] as Element);
+      const chosen =
+        all.length <= 200
+          ? all
+          : Array.from({ length: 200 }, () => all[Math.floor(random() * all.length)] as Element);
       const wrong: string[] = [];
       for (const el of chosen) {
         const selector = DN.selectorFor(el);
         const found = DN.queryDeep(selector);
-        if (found.length !== 1 || found[0] !== el) wrong.push(`${el.outerHTML.slice(0, 80)} => ${selector} (${found.length})`);
+        if (found.length !== 1 || found[0] !== el)
+          wrong.push(`${el.outerHTML.slice(0, 80)} => ${selector} (${found.length})`);
       }
       return { checked: chosen.length, wrong };
     });
@@ -43,7 +48,9 @@ for (const url of pages) {
   });
 }
 
-test('describing an element takes under 50 ms at the median on the large page', async ({ page }) => {
+test('describing an element takes under 50 ms at the median on the large page', async ({
+  page,
+}) => {
   await page.goto(`${HTML}/large.html`);
   await page.addScriptTag({ content: await lib() });
   const timing = await page.evaluate(() => {
@@ -60,7 +67,9 @@ test('describing an element takes under 50 ms at the median on the large page', 
     times.sort((a, b) => a - b);
     return { elements: all.length, median: times[30] ?? 0, worst: times[59] ?? 0 };
   });
-  console.log(`fingerprint on ${timing.elements} elements: median ${timing.median.toFixed(1)} ms, worst ${timing.worst.toFixed(1)} ms`);
+  console.log(
+    `fingerprint on ${timing.elements} elements: median ${timing.median.toFixed(1)} ms, worst ${timing.worst.toFixed(1)} ms`,
+  );
   expect(timing.elements).toBeGreaterThanOrEqual(5000);
   expect(timing.median).toBeLessThan(50);
 });

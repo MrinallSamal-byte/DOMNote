@@ -3,7 +3,10 @@ import { HOSTILE, HTML } from './harness';
 
 const pro = 'article:nth-of-type(2)';
 
-test('a click makes an element note, and the page does not get the click', async ({ fake, page }) => {
+test('a click makes an element note, and the page does not get the click', async ({
+  fake,
+  page,
+}) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator(`${pro} .buy`).click();
   await expect(fake.box).toContainText('"Buy" button');
@@ -16,12 +19,25 @@ test('a click makes an element note, and the page does not get the click', async
   expect(note.kind).toBe('change');
   expect(note.remark).toBe('Make this button bigger on phones.');
   expect(note.appliesTo).toBe('all-similar');
-  expect(note.page).toMatchObject({ routeKey: '/index.html', origin: HTML, title: 'Fixture Shop | Home' });
+  expect(note.page).toMatchObject({
+    routeKey: '/index.html',
+    origin: HTML,
+    title: 'Fixture Shop | Home',
+  });
   expect(note.places).toHaveLength(1);
-  expect(note.places[0]).toMatchObject({ tag: 'button', text: 'Buy', role: 'button', name: 'Buy', index: 2, similar: 3 });
+  expect(note.places[0]).toMatchObject({
+    tag: 'button',
+    text: 'Buy',
+    role: 'button',
+    name: 'Buy',
+    index: 2,
+    similar: 3,
+  });
   await expect(page.locator(note.places[0]?.selector ?? 'missing')).toHaveCount(1);
   await expect(page.locator('#count')).toHaveText('0');
-  expect(await page.evaluate(() => (window as unknown as { bought?: number }).bought)).toBeUndefined();
+  expect(
+    await page.evaluate(() => (window as unknown as { bought?: number }).bought),
+  ).toBeUndefined();
 });
 
 test('shift-click picks several elements', async ({ fake, page }) => {
@@ -146,7 +162,10 @@ test('the note box works above a modal dialog', async ({ fake, page }) => {
   await expect(page.locator('#offer')).toBeVisible();
 });
 
-test('the note box keeps the keyboard inside a focus trap and away from page shortcuts', async ({ fake, page }) => {
+test('the note box keeps the keyboard inside a focus trap and away from page shortcuts', async ({
+  fake,
+  page,
+}) => {
   await fake.open(`${HTML}/index.html`);
   await page.evaluate(() => {
     const trap = document.createElement('input');
@@ -158,7 +177,9 @@ test('the note box keeps the keyboard inside a focus trap and away from page sho
     document.addEventListener('focusin', pull);
     document.addEventListener('focusout', () => setTimeout(() => trap.focus()));
     (window as unknown as { keys: string[] }).keys = [];
-    document.addEventListener('keydown', (e) => (window as unknown as { keys: string[] }).keys.push(e.key));
+    document.addEventListener('keydown', (e) =>
+      (window as unknown as { keys: string[] }).keys.push(e.key),
+    );
     trap.focus();
   });
   await page.getByRole('heading', { name: 'Everything for your desk' }).click();
@@ -211,7 +232,9 @@ test('pins show the number and survive a reload', async ({ fake, page }) => {
 
 test('clicks and keys made by a script are ignored', async ({ fake, page }) => {
   await fake.open(`${HOSTILE}/index.html`);
-  await expect.poll(async () => Number(await page.locator('#count').textContent()), { timeout: 10_000 }).toBeGreaterThan(8);
+  await expect
+    .poll(async () => Number(await page.locator('#count').textContent()), { timeout: 10_000 })
+    .toBeGreaterThan(8);
   await expect(fake.box).toBeHidden();
   await page.locator('#victim').click();
   await fake.box.getByRole('textbox').fill('Still my note');

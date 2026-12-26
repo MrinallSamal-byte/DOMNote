@@ -184,10 +184,13 @@ export class Fake {
   /** Waits until the picture of a note is there, or says why it is not. */
   async picture(number: number): Promise<Note> {
     await expect
-      .poll(async () => {
-        const note = (await this.notes()).find((n) => n.number === number);
-        return !!(note?.imageId || note?.imageError);
-      }, { timeout: 15_000 })
+      .poll(
+        async () => {
+          const note = (await this.notes()).find((n) => n.number === number);
+          return !!(note?.imageId || note?.imageError);
+        },
+        { timeout: 15_000 },
+      )
       .toBe(true);
     return this.note(number);
   }
