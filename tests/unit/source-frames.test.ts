@@ -80,6 +80,16 @@ describe('paths', () => {
     expect(tidyPath(file, root)).toBe(path);
   });
 
+  it('names server files from the app folder, wherever next dev was started', () => {
+    const root = '/Users/sam/repo/apps/web';
+    expect(tidyPath('apps/web/src/app/page.tsx', root)).toBe('src/app/page.tsx');
+    expect(tidyPath('web/app/page.tsx', root)).toBe('app/page.tsx');
+    expect(tidyPath('src/app/page.tsx', root)).toBe('src/app/page.tsx');
+    // The project folder is itself called "app".
+    expect(tidyPath('app/page.tsx', '/home/sam/app')).toBe('app/page.tsx');
+    expect(tidyPath('app/components/x.tsx', '/home/sam/app')).toBe('app/components/x.tsx');
+  });
+
   it.each([
     '/Users/sam/shop/node_modules/next/dist/client/link.js',
     'turbopack:///[project]/node_modules/react/index.js',

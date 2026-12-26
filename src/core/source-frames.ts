@@ -113,6 +113,23 @@ function fromMarker(path: string): string | undefined {
 }
 
 /**
+ * `next dev some/folder` names server files from where it was started, such as
+ * `apps/web/src/page.tsx`. When the start of the path repeats the end of the app's folder,
+ * it is dropped, so that server and browser files are named the same way.
+ */
+function withoutRootTail(path: string, root: string): string {
+  if (isAbsolute(path)) return path;
+  const parts = path.split('/');
+  for (let n = parts.length - 1; n > 0; n--) {
+    const head = parts.slice(0, n);
+    // A folder called "app" may hold an app router's "app": that is not a repeat.
+    if (head.every((part) => MARKERS.has(part)) || !MARKERS.has(parts[n] ?? '')) continue;
+    if (root.endsWith(`/${head.join('/')}`)) return parts.slice(n).join('/');
+  }
+  return path;
+}
+
+/**
  * A path relative to the project, or null for library code and anything generated.
  * It never returns an absolute path, because that can hold the user's name.
  */
@@ -129,6 +146,7 @@ export function tidyPath(file: string, root?: string): string | null {
 
   if (root && path.startsWith(`${normalise(root)}/`)) path = path.slice(normalise(root).length + 1);
   path = path.replace(/^(\.\.\/)+/, '');
+  if (root) path = withoutRootTail(path, normalise(root));
 
   if (isAbsolute(path) || HOME.test(path)) {
     const inside = path.replace(HOME, '').replace(/^([A-Za-z]:)?\/+/, '');
