@@ -57,6 +57,8 @@ export class Fake {
   readonly local = new Map<string, unknown>();
   readonly tabs = new Map<number, TabState>();
   private composer: Page | undefined;
+  /** Messages still being handled, so that a test does not close the page under one. */
+  private readonly busy = new Set<Promise<unknown>>();
   /** Set to make the next capture fail. */
   captureError: string | undefined;
 
@@ -74,10 +76,14 @@ export class Fake {
     await page.exposeBinding('__domnoteSend', async (source, raw: unknown) => {
       const message = contentMessageSchema.safeParse(raw);
       if (!message.success) return { ok: false, error: message.error.message };
+      const work = handlers
+        .content(message.data, { tabId: 1, url: source.frame.url() })
+        .catch((error: unknown) => ({ ok: false, error: String(error) }));
+      fake.busy.add(work);
       try {
-        return await handlers.content(message.data, { tabId: 1, url: source.frame.url() });
-      } catch (error) {
-        return { ok: false, error: String(error) };
+        return await work;
+      } finally {
+        fake.busy.delete(work);
       }
     });
     return fake;
@@ -96,9 +102,11 @@ export class Fake {
         const plan = planFor(pngSize(png));
         if (!plan) throw new Error('The element was not on screen.');
         if (!this.composer || this.composer.isClosed()) {
-          this.composer = await this.context.newPage();
+          // Its own window: a hidden tab is slowed down so much that pictures queue up.
+          const browser = this.context.browser();
+          if (!browser) throw new Error('no browser');
+          this.composer = await (await browser.newContext()).newPage();
           await this.composer.addScriptTag({ content: await lib() });
-          await this.page.bringToFront();
         }
         const made = await this.composer.evaluate(
           async ([data, shot]) => {
@@ -196,6 +204,11 @@ export class Fake {
   }
 
   async close(): Promise<void> {
+    await Promise.race([
+      Promise.allSettled([...this.busy]),
+      new Promise((done) => setTimeout(done, 10_000)),
+    ]);
+    await this.composer?.context().close();
     this.store.close();
   }
 }
