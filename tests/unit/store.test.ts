@@ -206,3 +206,50 @@ describe('export, delete, import', () => {
     expect((await s.listNotes(a.project.id)).notes.map((n) => n.number)).toEqual([1, 2]);
   });
 });
+
+describe('deleted notes', () => {
+  async function deletedOne(s: Store) {
+    const { note, project } = await s.createNote(draft({ remark: 'Secret plan.' }));
+    await s.putImage(note.id, 'before', {
+      type: 'image/webp',
+      width: 1,
+      height: 1,
+      bytes: bytes(),
+    });
+    await s.deleteNote(note.id);
+    return { id: note.id, projectId: project.id };
+  }
+
+  it('come back whole, with the picture', async () => {
+    const s = await fresh();
+    const { id, projectId } = await deletedOne(s);
+    expect((await s.listNotes(projectId)).notes).toEqual([]);
+    await s.restoreNote(id);
+    const [note] = (await s.listNotes(projectId)).notes;
+    expect(note?.remark).toBe('Secret plan.');
+    expect(await s.getImage(note?.imageId ?? '')).toBeTruthy();
+  });
+
+  it('are erased after a while: only the number is left', async () => {
+    const s = await fresh();
+    const { id, projectId } = await deletedOne(s);
+    const kept = await s.createNote(draft());
+    await s.eraseDeleted('2020-01-01T00:00:00.000Z');
+    expect((await s.getNote(id))?.remark).toBe('Secret plan.');
+    await s.eraseDeleted('2999-01-01T00:00:00.000Z');
+    expect(JSON.stringify(await s.db.getAll('notes'))).not.toContain('Secret plan.');
+    expect(await s.db.getAll('images')).toEqual([]);
+    expect((await s.listNotes(projectId, true)).notes.map((n) => n.number)).toEqual([1, 2]);
+    expect((await s.getNote(kept.note.id))?.remark).toBe(draft().remark);
+    await expect(s.restoreNote(id)).rejects.toThrow('erased');
+  });
+
+  it('leave their number and nothing else in a project file', async () => {
+    const s = await fresh();
+    const { projectId } = await deletedOne(s);
+    const file = await s.exportProject(projectId);
+    expect(file.notes.map((n) => n.number)).toEqual([1]);
+    expect(file.images).toEqual([]);
+    expect(JSON.stringify(file)).not.toContain('Secret plan.');
+  });
+});

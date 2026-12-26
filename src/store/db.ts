@@ -72,6 +72,20 @@ function parseNotes(values: unknown[]): NoteList {
   return { notes, broken };
 }
 
+/** Nothing of a deleted note is left but its number and what became of it in the briefs. */
+const emptied = (note: Note): Note => ({
+  ...note,
+  remark: '',
+  textEdit: undefined,
+  tried: undefined,
+  places: [],
+  errors: [],
+  history: note.history.filter((entry) => entry.type === 'sent'),
+  imageId: undefined,
+  nowImageId: undefined,
+  erased: true,
+});
+
 export type StoreOptions = {
   name?: string;
   /** Told after every change, with the project that changed. */
@@ -221,23 +235,15 @@ export async function openStore(options: StoreOptions = {}) {
   }
 
   async function restoreNote(id: string): Promise<void> {
-    await updateNote(id, ({ deletedAt: _gone, ...note }) => note);
+    await updateNote(id, ({ deletedAt: _gone, ...note }) => {
+      if (note.erased) throw new Error('That note has been erased.');
+      return note;
+    });
   }
 
-  /** Nothing of the note is left but its number and what became of it in the briefs. */
   async function eraseNote(id: string): Promise<void> {
     await deleteImages(id);
-    await updateNote(id, (note) => ({
-      ...note,
-      remark: '',
-      textEdit: undefined,
-      tried: undefined,
-      places: [],
-      errors: [],
-      imageId: undefined,
-      nowImageId: undefined,
-      erased: true,
-    }));
+    await updateNote(id, emptied);
   }
 
   /** Notes deleted before then are erased. */
@@ -389,14 +395,20 @@ export async function openStore(options: StoreOptions = {}) {
     const { notes, broken } = await listNotes(id, true);
     const images: StoredImage[] = [];
     for (const note of notes) {
-      // Someone may have deleted a note for the sake of its picture.
       if (note.deletedAt) continue;
       for (const imageId of [note.imageId, note.nowImageId]) {
         const image = imageId ? await db.get('images', imageId) : undefined;
         if (image) images.push(image);
       }
     }
-    return { project, notes, briefs: await listBriefs(id), images, broken };
+    return {
+      project,
+      // The file may be meant for someone else, and a deleted note is not.
+      notes: notes.map((note) => (note.deletedAt ? emptied(note) : note)),
+      briefs: await listBriefs(id),
+      images,
+      broken,
+    };
   }
 
   /**
