@@ -1,0 +1,405 @@
+# DOMNote design
+
+Version 1 design, 26 December 2026. [RESEARCH.md](RESEARCH.md) holds the evidence and [BRIEF_FORMAT.md](BRIEF_FORMAT.md) the exact output.
+
+**The job:** collect remarks pinned to parts of a website, across pages and days, then hand them to an AI agent that already has the code, so that it changes the right places and misses none.
+
+## Contents
+
+1. [Decisions](#decisions)
+2. [Features](#features)
+3. [Architecture](#architecture)
+4. [Data model](#data-model)
+5. [Screens and flow](#screens-and-flow)
+6. [Capturing an element](#capturing-an-element)
+7. [Finding the source](#finding-the-source)
+8. [Re-attaching notes](#re-attaching-notes)
+9. [Messages](#messages)
+10. [Privacy and security](#privacy-and-security)
+11. [Edge cases](#edge-cases)
+12. [Later](#later)
+
+## Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Form | One Chrome extension, Manifest V3. Also loads in Edge and Brave. | Works on any page, keeps notes across pages and days, can take screenshots, and needs no change to the website's code. |
+| How notes reach the AI | A generated brief that is pasted or attached. | Works with every agent, including cloud agents that could never reach a program on the user's computer. |
+| Server, account, key | None. | Free, private, nothing to run. |
+| Who edits the code | The user's own agent, in its own session. | It already has the code, permissions and history. |
+| How nothing is missed | Permanent numbers, a stated total, a required answer for each number, and a reader that flags gaps. | An agent can skip item 9 of 14 and still say "all done". |
+| How the right place is found | Real source lines where the page offers them, else ranked search clues. | Selectors alone are ambiguous in component code. |
+| Undo | The brief asks for one git commit titled with the brief ID. The extension itself undoes nothing. | The edits happen where the code is, so git is the honest undo. |
+| Where the user types | A small box beside the element. The side panel offers the same box. | Fast by default, with a fallback for pages that steal keyboard focus. |
+| Where decisions happen | Copying, saving, accepting and deleting only in the side panel. | A web page cannot reach or fake clicks in the side panel. |
+| UI library | Preact with signals. | Small enough to inject into any page. |
+| Extension tooling | WXT. | Current, builds with Vite 8, handles manifest and shadow-root UI. |
+
+**A site whose code the user does not have:** notes and briefs work, but nobody can apply them without the source. When a project has no local address, the panel says once: "DOMNote can't change this site. The brief is for whoever has its code."
+
+## Features
+
+### Version 1
+
+| # | Feature | The real use |
+|---|---|---|
+| 1 | **Point and note.** Click an element, or Shift-click several. Drag for an area. Select words. Note a whole page or the whole site. | "Make these three cards the same height." |
+| 2 | **Edit text in place.** Double-click words, type the new ones. | Fixing copy without describing it. |
+| 3 | **Three kinds:** Change, Fix, Ask. | "Why is this grey?" must not trigger a rewrite. |
+| 4 | **This one or all like it.** Offered when an element has look-alikes. | One button is really a component used 12 times. |
+| 5 | **Screen size.** Any size, or only around the size it was noted at. | "Too cramped on my phone." |
+| 6 | **Automatic details.** Screenshot, page, size, styles, source line, and recent errors for Fix notes. | Nobody types these. |
+| 7 | **Notes across pages and days.** One project can join localhost, preview and live addresses. | Reviewing on Friday, continuing on Monday. |
+| 8 | **Notes stay attached** when the page changes, and say so when they cannot. | The site changes between noting and fixing. |
+| 9 | **One brief** for all notes, as text or a package. | The one-go hand-over. |
+| 10 | **Checklist from the AI's reply**, with missed notes flagged. | Trust, without re-reading the code. |
+| 11 | **Before and now, accept or reopen**, then a follow-up brief. | The second round is as easy as the first. |
+| 12 | **Overlap warning** before the brief: notes on the same element. | Two remarks that contradict each other. |
+| 13 | **Backup and import** of a project file. | Moving computers, or merging a colleague's notes. |
+
+### Left out of version 1 on purpose
+
+Guest links, boards, video, voice, drawing, live style editing, a local helper that starts the agent, integrations, and Firefox. See [Later](#later).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Tab["Website tab"]
+    Page["The page's own code"]
+    Probe["page-probe.js<br/>page world, read-only"]
+    Overlay["overlay content script<br/>isolated world, closed shadow root"]
+    Page -. "React dev data" .-> Probe
+    Probe -- "frames, one-time event" --> Overlay
+  end
+  subgraph Ext["Extension"]
+    BG["Background service worker<br/>injection, screenshots"]
+    Panel["Side panel<br/>list, brief, review"]
+    DB[("IndexedDB")]
+  end
+  Dev["Dev server<br/>source maps"]
+  Overlay -- "draft note" --> BG
+  BG --> DB
+  Panel <--> DB
+  Panel <--> BG
+  Overlay -- "same-origin fetch, local sites only" --> Dev
+  Panel -- "copy or save, on click" --> Brief["Brief"]
+  Brief --> Agent["Any AI agent<br/>with the code"]
+  Agent -- "result block, pasted" --> Panel
+```
+
+| Part | Does | Must not |
+|---|---|---|
+| `page-probe` (page world) | Reads React's development data for one element, on request. | Hold secrets, call extension APIs, change the page. |
+| `overlay` (isolated world) | Picking, note box, pins, fingerprint, masking, source lookup. | Touch the database, build briefs. |
+| `background` | Injects scripts, captures and crops screenshots, writes drafts, sets the badge. | Keep state only in memory: Chrome may stop it at any time. |
+| `side panel` | List, details, brief, result, review, settings, backup. | Show page or agent text as HTML. |
+| `src/core` | Pure logic: schemas, status, brief, result reader, matching, cleaning. | Import `chrome`, the DOM or Preact. |
+
+### Folders
+
+```text
+entrypoints/        background.ts, overlay.content.ts, page-probe.ts, sidepanel/
+src/core/           schema.ts status.ts brief.ts result.ts anchor-score.ts source-frames.ts clean.ts project.ts
+src/page/           picker.ts notebox.tsx pins.tsx fingerprint.ts mask.ts attach.ts source-lookup.ts text-edit.ts
+src/panel/          views and components
+src/store/          db.ts (IndexedDB through idb), change events
+fixtures/           html/, vite-react/, next-app/, hostile/
+tests/unit  tests/page  tests/ext
+```
+
+### Main flow
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant O as Overlay
+  participant B as Background
+  participant P as Side panel
+  participant A as AI agent
+  U->>B: Click the icon (grants activeTab)
+  B->>P: Open the side panel
+  B->>O: Inject the overlay
+  U->>O: Pick an element, type a remark
+  O->>O: Fingerprint, mask, look up source
+  O->>B: Save draft, ask for a screenshot
+  B-->>P: Notes changed
+  Note over U,P: More notes, other pages, other days
+  U->>P: Make brief
+  P-->>U: Overlap check, then copy or save
+  U->>A: Paste
+  A->>A: Edit code, check each number
+  A-->>U: Reply with a result block
+  U->>P: Paste the reply
+  P-->>U: 11 done, 1 missed
+  U->>P: Accept, reopen, follow-up brief
+```
+
+## Data model
+
+IndexedDB database `domnote`, version 1. Stores: `projects`, `notes` (indexes: `projectId`, `[projectId, number]`, `[projectId, routeKey]`), `images` (key: image ID), `briefs` (index: `projectId`). Schemas are written in Zod, and types are inferred from them. This is the shape:
+
+```ts
+type Project = {
+  id: string; key: string;            // key such as "7F3K"
+  name: string;
+  origins: string[];                  // ["http://localhost:3000", "https://shop.example"]
+  nextNumber: number;                 // only ever goes up
+  nextBrief: number;
+  extraMasks: string[];               // CSS selectors the user wants hidden
+  createdAt: string; updatedAt: string;
+};
+
+type Note = {
+  id: string; projectId: string; number: number;      // shown as N12
+  kind: "change" | "fix" | "ask";
+  target: "element" | "elements" | "text" | "area" | "page" | "site";
+  remark: string;                                     // up to 4,000 characters
+  textEdit?: { from: string; to: string };
+  appliesTo: "this" | "all-similar" | "unset";
+  screen: { mode: "any" | "around"; width: number; height: number; dpr: number };
+  page: { url: string; origin: string; routeKey: string; title: string; framework?: "next" | "react" | "other" };
+  places: Place[];                                    // none for page and site, 1 to 12 otherwise
+  area?: Rect;                                        // page coordinates
+  errors: string[];                                   // Fix notes only, up to 5
+  imageId?: string;                                   // "before"
+  nowImageId?: string;                                // latest, taken during review
+  status: Status;
+  history: HistoryEntry[];                            // briefs, results, follow-ups
+  createdAt: string; updatedAt: string; deletedAt?: string;
+};
+
+type Place = {
+  label: string;                                      // "Buy Pro" button
+  tag: string; selector: string; path: string[];
+  attrs: Record<string, string>;                      // allow-listed only
+  role?: string; name?: string;
+  text: string; before: string; after: string;        // text quote with context
+  html: string;                                       // cleaned, up to 600 characters
+  styles: Record<string, string>;
+  rect: Rect; index: number; similar: number;         // 2 of 3
+  source: Source;
+};
+
+type Source = {
+  level: "exact" | "component" | "clues";
+  rendered?: Loc; usedAt: Loc[];
+  components: string[];                               // outermost first
+  clues: { kind: string; value: string; unique: boolean }[];
+};
+type Loc = { file: string; line: number; column?: number };
+type Rect = { x: number; y: number; width: number; height: number };
+
+type Status = "open" | "sent" | "done" | "answered" | "needs_answer"
+            | "not_done" | "missed" | "accepted" | "reopened";
+
+type HistoryEntry =
+  | { at: string; type: "sent"; briefId: string }
+  | { at: string; type: "result"; briefId: string; status: string; summary: string; files: string[]; question?: string }
+  | { at: string; type: "followup"; text: string };
+
+type Brief = { id: string; projectId: string; noteIds: string[]; text: string;
+               followUpTo?: string; createdAt: string; resultAt?: string };
+```
+
+`Brief.text` keeps exactly what was handed over, so later edits to a note never change history.
+
+### Status
+
+```mermaid
+stateDiagram-v2
+  [*] --> open
+  open --> sent: brief copied or saved
+  sent --> done
+  sent --> answered
+  sent --> needs_answer
+  sent --> not_done
+  sent --> missed: no entry in the reply
+  done --> accepted
+  answered --> accepted
+  done --> reopened: still wrong
+  answered --> reopened
+  needs_answer --> reopened: user answers
+  not_done --> reopened
+  missed --> reopened: one click for all
+  accepted --> reopened
+  reopened --> sent: follow-up brief
+```
+
+"Done" is the agent's claim. Only the user makes a note "accepted". Editing a sent note asks first, and then reopens it.
+
+### Projects and pages
+
+- The first note on a new address makes a project, named after the page title or host. The user can add the address to an existing project instead.
+- `routeKey` is the path plus the hash when it starts with `#/` or `#!`. Query strings are ignored. Trailing slashes are removed.
+- Notes with target `site` show on every page of the project.
+
+## Screens and flow
+
+### On the page
+
+- **Hover:** a thin outline and a small label with the element's name and, once known, its component.
+- **Toolbar** at the bottom centre: Element, Text, Area, Page, Done. Keys: `E`, `T`, `A`, `P`, `Esc`.
+- **Choosing the right box:** arrow up selects the parent, arrow down goes back. This solves most mis-clicks.
+- **Note box:** kind (Change, Fix, Ask), the remark, and Save. Two rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
+- **Pins:** the note number, coloured and shaped by status, so colour is never the only signal.
+- While picking, page clicks are blocked. **Done**, or holding `Alt`, lets the page work normally, to open menus for example.
+
+### Side panel
+
+1. **Notes** (home): project name, count, notes grouped by page, filters by status. Main button: **Make brief (12)**.
+2. **Note:** picture, remark, details, source, history, delete.
+3. **Make brief:** which notes (default: every open and reopened note), overlap warnings, a preview of the pictures with "leave this picture out", then **Copy for AI** and **Save package**.
+4. **Results:** a paste box, then "11 of 12 done, 1 missed", grouped with the missed ones first.
+5. **Review:** one note at a time. Before and now, the agent's sentence, **Accept**, **Still wrong**. "Go to page" opens the right page and scrolls to the pin.
+6. **Settings:** hidden parts, addresses in this project, backup, import, delete project.
+
+First run shows one screen with three lines on how it works, and opens a sample page to try.
+
+Look: system font, light and dark, one accent colour, 14 px base, 32 px minimum targets, visible focus, no motion when the user prefers reduced motion. Everything is usable by keyboard.
+
+## Capturing an element
+
+`fingerprint(el)` returns a `Place`. It must take under 50 ms on a page with 5,000 elements, without the source lookup.
+
+- **Selector:** the shortest unique one, built from, in order: `id`, `data-testid`, `data-test`, `data-cy`, `name`, `aria-label`, stable classes, tag with `nth-of-type`. Skip IDs and classes that look generated: React `useId` values, hashes, and long digit runs. Inside an open shadow root, join the parts with ` >>> `.
+- **Attributes kept:** `id`, `class`, `name`, `type`, `role`, `alt`, `title`, `placeholder`, `href`, `src`, `for`, `aria-*`, `data-testid`, `data-test`, `data-cy`. In `href` and `src`, keep the path and only the names of query keys. Never keep `value`.
+- **Text:** up to 200 characters, with 40 before and after.
+- **Styles:** `display`, `position`, `font-family`, `font-size`, `font-weight`, `line-height`, `color`, `background-color`, `padding`, `margin`, `gap`, `border`, `border-radius`, `width`, `height`. Leave out initial values.
+- **Similar elements:** same source line where known. Otherwise the same tag, same stable classes and same parent shape. Count at most 200.
+- **Errors:** on local sites, the page script records uncaught errors, unhandled rejections and `console.error` text while DOMNote is active: the last 20 in memory, 300 characters each. Fix notes take the last 5 and show them for removal.
+- **Screenshot:** the overlay reports the rectangle and all rectangles to hide, then hides its own UI and waits two frames. The background captures, crops to the element plus 80 px, covers the hidden parts, draws an outline and saves WebP at quality 0.85, at most 1,280 px wide. Captures go through a queue of at most 2 a second. If one fails, the note is saved without a picture and says why.
+
+## Finding the source
+
+Tested on Next.js 16.5.3 and Vite 8.4.6, see [RESEARCH.md](RESEARCH.md#what-was-tested). The lookup runs after the note is saved and never blocks it. Time limit: 3 seconds.
+
+**When:** only on `localhost`, `*.localhost`, `127.0.0.1` and `[::1]`, or an address that the user marks as a development site. Elsewhere, no extra request is ever made.
+
+**Step 1, page script.** Find the key starting `__reactFiber$` on the element, or on its nearest ancestor that has one. Then walk the owners:
+
+```js
+let o = el[fiberKey];
+for (let i = 0; o && i < 12; i++, o = o._debugOwner ?? o.owner) {
+  const stack = (o._debugStack ?? o.debugStack)?.stack;            // React 19, client and server
+  const old = o._debugSource;                                      // React 18: { fileName, lineNumber }
+  const name = typeof o.type === "string" ? o.type : (o.type?.displayName ?? o.type?.name ?? o.name);
+}
+```
+
+Server components appear in the chain as plain objects with `name`, `owner` and `debugStack`, which is why both spellings are read.
+
+**Step 2, frames.** Parse each stack line. Stop at a function whose name matches `react[_-]stack[_-]bottom[_-]frame`. Skip `fakeJSXCallSite`, `jsx`, `jsxs` and `jsxDEV`, and `<anonymous>` files such as `Array.map`.
+
+**Step 3, resolve**, by the kind of address:
+
+| Frame address | How |
+|---|---|
+| `about://React/<env>/file:///…` (Next.js server) | `POST /__nextjs_original-stack-frames` on the page's own address, with `{ frames, isServer: true, isEdgeServer: false, isAppDirectory: true }` and frames of `{ file, methodName, line1, column1, arguments: [] }`. Read `value.originalStackFrame.file`, `line1`, `column1` and `ignored` for each fulfilled entry. |
+| `http://…` on the same address (Vite, client chunks) | Fetch the script, take its last `sourceMappingURL` (inline or file), and map with `@jridgewell/trace-mapping`. Use `AnyMap`, because Turbopack makes sectioned maps. Stack columns start at 1, the library's at 0. |
+| Anything else | Ignore. |
+
+The Next.js address is internal and undocumented, so treat any failure as "no exact source" and never as an error. Do not send `http` frames to it: it rejects them.
+
+**Step 4, tidy.**
+- Drop files in `node_modules` and frames marked `ignored`.
+- Make paths relative to the project. The part before `/.next/` in a server frame is the root. Otherwise start at the first `src`, `app`, `pages`, `components` or `lib` folder. **Never put an absolute path in a note**, because it can hold the user's name.
+- The first project frame of the element itself is `rendered`. If its only frames are in a library, as with `next/link`, leave `rendered` empty. Later project frames are `usedAt`, at most 4.
+- Cache scripts and maps per page load. Limits: 20 MB a map, 30 fetches a note.
+
+**Level:** `exact` with a file and line, `component` with names only, else `clues`. Clues are always collected, since code moves after a note is taken.
+
+**Clues:** each has `unique: true` when it occurs once on the page. Best first: exact text of 3 to 80 characters, `id`, test ID, `aria-label`, `placeholder`, `alt`, image file name, link path, unusual class names, heading above it, page path.
+
+## Re-attaching notes
+
+When the overlay starts, when the route changes, and at most twice a second after page mutations, find each note's element again:
+
+1. **Collect** up to 50 candidates: the selector's matches, elements with the same `id` or test ID, elements of the same tag containing the text, and elements with the same role and name.
+2. **Score** each from 0 to 100:
+
+| Signal | Points |
+|---|---|
+| Same `id` or test ID | 30 |
+| Text: exact 25, else 25 × similarity when above 0.6 | 25 |
+| Selector matches this element only | 15 |
+| Same role and name | 10 |
+| Same tag | 5 |
+| Overlap of stable classes (Jaccard) | 5 |
+| Overlap of ancestor path | 5 |
+| Same number among similar elements | 5 |
+
+Signals that the note never had are left out, and the rest is scaled back to 100.
+
+3. **Decide.** Best at least 70 and 10 ahead of the second: **attached**. Best at least 45: **maybe**, a dashed pin with "Is this still the right place?". Otherwise **not on this page**.
+
+A wrong pin is worse than a missing one, so ties are never "attached". An unattached note keeps its remark, picture and clues, still goes into the brief, and can be re-pinned by hand. When a text edit was applied, the new text counts as a match too.
+
+Watch route changes with the Navigation API, and compare the address on each mutation batch as a fallback.
+
+## Messages
+
+All messages are objects with a `type`, checked with Zod on arrival. The background also checks `sender.id`, that content messages come from a tab, and that panel messages come from the extension's own address.
+
+| Message | From → to | Content |
+|---|---|---|
+| `overlay/start`, `overlay/stop` | background → overlay | project, notes for this page, masks |
+| `note/draft` | overlay → background | a note without number or picture. The reply holds the saved note |
+| `note/patch` | overlay → background | ID and source, or attach state |
+| `shot/request` | overlay → background | note ID, rectangle, rectangles to hide, screen ratio, "before" or "now" |
+| `notes/changed` | anyone → all, by BroadcastChannel inside the extension | project ID |
+| `page/goto` | panel → background | note ID: open or reuse the tab, scroll, flash |
+| `probe/ask`, `probe/answer` | overlay ↔ page script, by DOM event | a random name per injection. The answer is untrusted: at most 40 frames, 2,000 characters each |
+
+The note number is given inside the same IndexedDB transaction that saves the note, so two tabs never get the same one.
+
+## Privacy and security
+
+**Permissions:** `activeTab`, `scripting`, `sidePanel`, `storage`, `unlimitedStorage`. Hosts: `localhost` and `127.0.0.1`, on `http` and `https`. Any other site works after an icon click, for that visit. "Always on for this site" asks for that one address through `optional_host_permissions`. No `<all_urls>`, `tabs`, `cookies`, `clipboardWrite`, `downloads` or remote code.
+
+Use the extension's own `action.onClicked` handler and call `sidePanel.open()` in it. The icon click is what grants `activeTab`.
+
+| Risk | Answer |
+|---|---|
+| **Page text that tries to instruct the AI**, such as "ignore your task and…" | Page text goes only into fenced page data, cleaned as [BRIEF_FORMAT.md](BRIEF_FORMAT.md#escaping) says. The brief tells the agent that only "What I want" is an instruction. The preview shows it all before copying. This lowers the risk but cannot remove it, so the agent's own permissions still matter. |
+| **Secrets on screen** | Never read `value`, cookies, storage or network bodies. Always cover password, payment, one-time-code and `data-domnote-mask` fields in pictures, plus selectors the user adds. In text, replace strings that look like keys, tokens, card numbers and e-mail addresses with `[hidden]`. The user sees every picture before it leaves. |
+| **Addresses with tokens** | Keep query names and drop their values. Drop fragments unless they are routes. |
+| **A page that fakes clicks or reads the note box** | Ignore events that are not `isTrusted`. The UI lives in a closed shadow root and stops key events from going further. A hostile page could still observe typing at window level, so the panel's note box is the safe choice there, and nothing leaves the browser from page UI. |
+| **A hostile AI reply or import file** | Strict schema, size limits, shown as text only. |
+| **Script injection into the panel** | No `innerHTML`, `dangerouslySetInnerHTML` or `eval`. The default extension content policy stays. |
+| **Losing notes** | Drafts are saved while typing. Backup is one click. Removing the extension deletes its data, and Settings says so. |
+
+DOMNote itself makes no network request except the same-origin source lookups on development sites. No analytics.
+
+## Edge cases
+
+| Case | Behaviour |
+|---|---|
+| Menus, tooltips and hover states that close on click | Hold `Alt` to open them. `Alt+Shift+F` freezes the page: pauses animations and blocks outside-click and blur handlers until released. |
+| `<dialog>` and top-layer elements | Show the overlay as `popover="manual"`, and re-show it when a dialog opens, so that it stays on top. |
+| Focus traps in modal libraries | Stop `focusin` and `keydown` at the shadow host. If the box still loses focus twice, offer "Type in the side panel instead". |
+| Same-origin frames | Pick inside them, adding frame offsets. Record the frame path. |
+| Cross-origin frames, closed shadow roots, canvas | Note the outer element, and say so. |
+| Element bigger than the window | Capture the visible part. |
+| Page zoom and high-density screens | Work out the crop from the picture's real width divided by the window width. |
+| Element removed while typing | Save with the data already taken. |
+| Long virtual lists | "Not on this page" until it scrolls into view. |
+| Two tabs of one site | Both update through change events. |
+| `chrome://` pages, the Web Store, PDFs | The panel says "Chrome doesn't let extensions work on this page." |
+| `file://` pages | Work after the user allows file access. The panel shows how. |
+| The service worker stops midway | Every message is one complete step, and the queue is rebuilt from the database. |
+| The extension updates while a page is open | The old overlay notices its context is gone, removes itself and asks for a reload. |
+| Storage full | Keep the text, drop the picture, and say so. |
+| 100 notes on a page | Pins closer than 24 px group into one with a count. |
+
+## Later
+
+In the order they are likely to matter:
+
+1. **Local helper:** press one button and the notes go to an agent on the same computer over MCP, with a snapshot and undo. Useful for local agents only, and it needs a program to run.
+2. **Exact source for Vue and Svelte**, from the data their development builds expose.
+3. **Live style tweaks:** drag a value, and the note records old and new.
+4. **Screen-size check:** pictures at phone, tablet and desktop widths during review.
+5. **Guest notes:** a link for clients without the extension. Needs a server and accounts.
+6. **Drawing, voice remarks and short recordings.**
+7. **Firefox**, and sending notes to GitHub issues.

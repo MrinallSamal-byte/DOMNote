@@ -1,0 +1,156 @@
+# Build plan
+
+For the session that builds DOMNote. Read [CLAUDE.md](../CLAUDE.md), then [DESIGN.md](DESIGN.md) and [BRIEF_FORMAT.md](BRIEF_FORMAT.md) in full before milestone 0. You need nothing outside this repository.
+
+Work through the milestones in order. Each ends with a working extension, passing tests, one commit or more, and an updated [progress table](#progress). After milestone 6, DOMNote is usable from start to end.
+
+## Versions
+
+Current on 26 December 2026. Pin exact versions. If a newer patch exists, take it. For a newer major, stay on these.
+
+| Package | Version | Note |
+|---|---|---|
+| Node.js | 24 LTS or newer | 22.12+ also works |
+| `wxt` | 0.21.5 | built with the packages below in a trial |
+| `vite` | 8.4.6 | comes with WXT |
+| `typescript` | 7.1.2 | needs `"types": ["chrome"]` in `tsconfig.json` |
+| `@types/chrome` | 0.3.10 | |
+| `preact`, `@preact/signals` | 11.3.0, 2.12.0 | set the JSX import source to `preact` in `tsconfig.json`. Do not add `@preact/preset-vite`: its dependencies had open security advisories |
+| `zod` | 4.6.7 | |
+| `idb` | 8.0.4 | |
+| `fflate` | 0.8.4 | zip files |
+| `@jridgewell/trace-mapping` | 0.3.31 | source maps |
+| `vitest` | 5.1.2 | with `happy-dom` 21.0.4 and `fake-indexeddb` 6.2.9 |
+| `@playwright/test` | 1.66.1 | with `@axe-core/playwright` 4.14.1 |
+| `@biomejs/biome` | 2.6.12 | format and lint |
+
+Fixtures: `next` 16.5.3, `react` and `react-dom` 19.3.1, and one page with `react` 18.3.x.
+
+Use npm. No other runtime dependency without a written reason in the commit message.
+
+## Three kinds of tests
+
+| Command | What runs | Browser |
+|---|---|---|
+| `npm test` | `tests/unit`: pure logic | none |
+| `npm run test:page` | `tests/page`: the built overlay and page script injected into fixture pages, with a small stand-in for `chrome.runtime` | any Chromium, headless |
+| `npm run test:ext` | `tests/ext`: the real packaged extension, loaded as the [Playwright guide](https://playwright.dev/docs/chrome-extensions) shows | Playwright's own full Chromium only |
+
+`npm run check` runs types, lint, unit tests and the build.
+
+**If the browser cannot be downloaded.** Some cloud environments block `cdn.playwright.dev`. The design environment did. Then:
+
+1. Ask the user once to allow `cdn.playwright.dev` in the environment's network settings. Go on without waiting.
+2. For `test:page`, set `DOMNOTE_CHROMIUM` to any Chromium. `@sparticuz/chromium` from npm worked for this. It cannot load extensions.
+3. `test:ext` runs in GitHub Actions on every push. Read the result there. Never call these tests passed unless you saw them pass in one of the two places.
+
+**What Playwright cannot do:** press the toolbar icon or open the side panel the way a person does. In tests, open `chrome-extension://<id>/sidepanel.html` as a tab, and start the overlay through a test-only message that exists only in builds with `DOMNOTE_TEST=1`. That build may ask for `<all_urls>` so that pictures work without the icon click. The release build must contain neither, and a test checks its manifest for that. List the icon click in the manual checks.
+
+## Milestones
+
+### 0. Scaffold
+
+- WXT project in the folder layout from the design. Manifest exactly as in "Privacy and security". `minimum_chrome_version`: 141.
+- Scripts: `dev`, `build`, `zip`, `check`, `test`, `test:page`, `test:ext`, `fixtures`.
+- Fixtures:
+  - `html/`: a small shop with 4 pages, a form with password and card fields, 3 similar cards, a dialog, an open shadow root, a same-origin frame, and a 5,000-element page.
+  - `vite-react/` and `next-app/` (App Router): each has `Card` and `BuyButton` used in a loop over Basic, Pro and Team, as in the [test table](RESEARCH.md#what-was-tested). `next-app` also has a `next/link` and a second route, `/about`.
+  - `hostile/`: page text that gives orders to an AI, backtick runs, `</script>`, zero-width characters, fake keys, and a script that clicks on everything.
+- GitHub Actions: `check`, `test:page`, then `test:ext` with `npx playwright install --with-deps chromium`. Look up the current major version of each action. If pushing the workflow file is refused, save it as `docs/ci.yml` and tell the user.
+
+**Done when:** `npm run check` passes, the extension builds with no `any` in `src/core`, and each fixture starts with one command.
+
+### 1. Core and storage
+
+- Zod schemas, status changes, project and route rules, cleaning, IndexedDB store.
+- **Tests:** every allowed and forbidden status change. 100 notes saved at once get 100 different numbers. A deleted number is never reused. Route keys for query, hash routes and trailing slashes. Cleaning hides sample keys, cards and e-mails, and leaves ordinary text alone.
+
+### 2. Point and note
+
+- Icon click opens the panel and starts the overlay. Picker, toolbar, keyboard, note box, pins, fingerprint, "all like this", screen-size choice, and the element, elements, area, text, page and site targets. Double-click text edit.
+- The panel lists notes live, grouped by page.
+- **Page tests:** each target saves the right `Place`. The selector finds exactly one element for 200 random elements of each fixture. Arrow up and down change the pick. Password values never appear anywhere in a saved note. The page's own click handlers do not fire while picking. Fake clicks from the hostile page are ignored. The note box works above a dialog and inside a focus trap. `fingerprint` stays under 50 ms at the median on the large page.
+- **Done when:** notes made on two pages are still there after the browser restarts.
+
+### 3. Screenshots
+
+- Capture queue, crop, covering of hidden parts, outline, WebP, and leaving a picture out.
+- **Tests:** the crop is right at screen ratios 1, 2 and 1.5, at 125% zoom, and after scrolling. Sample pixels inside a password field are the cover colour. Ten notes in quick succession all get pictures, or a stated reason.
+
+### 4. Exact source
+
+- Page script, frame parser, both resolvers and clean-up, as in "Finding the source".
+- **Unit tests:** frame parsing from saved samples of Next.js, Vite and React 18. Sectioned and plain maps. An absolute path never comes out.
+- **Page tests**, against the running fixtures. Write the expected lines from the fixture files, not from the code's output:
+
+| Click | Next.js | Vite |
+|---|---|---|
+| page heading | the page file, its line | `App.tsx`, its line |
+| card title | `Card.tsx` line, used at the page's line | the same |
+| Buy button | `BuyButton.tsx` line, used at the page's line | the same |
+| `next/link` | no `rendered`, used at the page's line | not applicable |
+
+- Also check that a non-development address causes no extra request, that a failing Next.js endpoint falls back to clues, and that the lookup never delays saving.
+
+### 5. Notes that stay attached
+
+- Scoring and the three outcomes, re-pinning by hand, route changes, mutation handling.
+- **Tests**, each on a changed copy of a fixture: classes renamed, element moved to another parent, text slightly edited, a sibling added before it, a component re-rendered, an element deleted, two identical elements where the right one is gone.
+- **Done when:** across at least 40 such cases, no pin is "attached" to the wrong element, and at least 85% of the notes whose element still exists are "attached" or "maybe". Print the table in the test output.
+
+### 6. The brief
+
+- Generator, overlap warning, preview, copy, package, splitting. Everything in BRIEF_FORMAT.md.
+- **Unit tests:** snapshot of a 12-note brief with every target and kind. The numbers in the index, sections, checklist and result template match for 500 random sets. Hostile fixtures cannot close a fence, add a heading or add a note number. Every remark appears word for word. Splitting loses nothing.
+- **Extension test:** make 5 notes over 3 pages in two browser sessions, make the brief, and compare the clipboard and the zip.
+- **Done when:** the whole flow up to the paste works in a real browser. Tag `v0.1.0`.
+
+### 7. Results and follow-up
+
+- Paste box, reader, status view, review with before and now, accept, reopen, answers to questions, follow-up brief, "Mark by hand".
+- **Tests:** a full chat message around the block, a block cut short, broken JSON, missing entries, unknown numbers, the wrong brief, a second paste, very long input, and script tags in a summary. A missing entry always shows as Missed.
+- **Done when:** 12 notes go out, a reply that leaves out N9 comes back, the panel says "11 of 12 done, 1 missed", and the follow-up brief holds exactly N9.
+
+### 8. Live sites, errors, backup
+
+- "Always on for this site", several addresses in one project, error lines on Fix notes, backup, import with merge, project settings, delete.
+- **Tests:** export, delete, import gives equal data with pictures. Importing the same file twice adds nothing. Importing another person's notes gives them new numbers and says so. Notes from localhost show on the live address of the same project.
+
+### 9. Trial with a real agent
+
+- Write 12 notes on a copy of the `next-app` fixture: all three kinds, a text edit, "all like this", "just this one", a phone-only change, two notes on one file, one contradiction and one unclear note.
+- Give the brief, and only the brief, to a fresh agent session with that code.
+- Record in `docs/TRIAL.md`: per note, the right file or not, the result as asked or not, and an answer or not.
+- **Done when:** all 12 are answered, no Ask note changed code, every exact-source note reached the right file, and the contradiction came back as `needs_answer`. If not, improve the brief's wording, update BRIEF_FORMAT.md, and run it again with a fresh session.
+- If you cannot start such a session, write the brief and the steps in `docs/TRIAL.md` for the user, and say that it has not been run.
+
+### 10. Ready to use
+
+- First-run screen, sample page, empty states, dark mode, icons, accessibility, and `docs/USER_GUIDE.md` with install steps for "Load unpacked".
+- **Tests:** axe finds no serious problem in the panel or the note box. The main flow works with the keyboard alone. With 200 notes on the large page, scrolling keeps up, with no task over 100 ms.
+- `npm run zip` makes the package. Attach it to a GitHub release only when the user asks. Do not publish to the Chrome Web Store.
+
+## Manual checks for the user
+
+1. Load the extension, click the icon on a localhost page: the panel opens and picking starts.
+2. The same on a live site, then on its second page.
+3. Restart Chrome: the notes are still there.
+4. Paste a brief into your own agent, then paste its reply back.
+
+## Progress
+
+Update this table in the commit that finishes a milestone. "Seen passing" names where the tests ran: here or in GitHub Actions.
+
+| Milestone | State | Seen passing | Left open |
+|---|---|---|---|
+| 0 Scaffold | not started | | |
+| 1 Core and storage | not started | | |
+| 2 Point and note | not started | | |
+| 3 Screenshots | not started | | |
+| 4 Exact source | not started | | |
+| 5 Attached notes | not started | | |
+| 6 The brief | not started | | |
+| 7 Results and follow-up | not started | | |
+| 8 Live sites, errors, backup | not started | | |
+| 9 Agent trial | not started | | |
+| 10 Ready to use | not started | | |
