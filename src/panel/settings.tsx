@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { isLocalHost, originOf } from '../core/project';
 import type { Project } from '../core/schema';
+import { HOLD_KEYS, type HoldKeys, holdLabel, readSettings, type Settings } from '../core/settings';
 import { Back } from './common';
 import { backupFile, download, importFile, slug } from './files';
 import { ask, choose, data, getStore, message, show } from './state';
@@ -40,6 +41,53 @@ export function ImportButton() {
         />
       </label>
       {result && <p role="status">{result}</p>}
+    </>
+  );
+}
+
+/** How picking is switched on. The same for every project. */
+function Keys() {
+  const [settings, setSettings] = useState<Settings>();
+  if (!settings) {
+    void chrome.storage.local.get('settings').then((v) => setSettings(readSettings(v.settings)));
+    return null;
+  }
+  const change = async (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    await chrome.storage.local.set({ settings: next });
+    // Open pages hear of it at once.
+    await ask({ type: 'notes/changed' });
+  };
+  const mac = /Mac/.test(navigator.platform);
+  return (
+    <>
+      <h3>Picking</h3>
+      <label class="check">
+        <span>Hold to pick</span>
+        <select
+          value={settings.hold}
+          onChange={(e) => void change({ hold: e.currentTarget.value as HoldKeys })}
+        >
+          {HOLD_KEYS.map((keys) => (
+            <option key={keys} value={keys}>
+              {holdLabel(keys, mac)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={settings.keepPicking}
+          onChange={(e) => void change({ keepPicking: e.currentTarget.checked })}
+        />
+        <span>Keep picking on without holding keys (Done stops it)</span>
+      </label>
+      <p class="muted">
+        If these keys switch your keyboard language, choose others. {mac ? 'Option' : 'Alt'}+N opens
+        DOMNote; change that at chrome://extensions/shortcuts.
+      </p>
     </>
   );
 }
@@ -290,6 +338,7 @@ export function SettingsView() {
           Rename
         </button>
       </div>
+      <Keys />
       <Addresses project={project} />
       <Masks project={project} />
       <h3>Backup</h3>

@@ -14,6 +14,7 @@ import {
 } from '../core/messages';
 import { originOf, routeKey } from '../core/project';
 import type { Note, Project } from '../core/schema';
+import { readSettings } from '../core/settings';
 import { around, planShot, sameRects, stayed } from '../core/shot';
 import type { Store, StoredImage } from '../store/db';
 
@@ -80,8 +81,10 @@ export function createHandlers(store: Store, platform: Platform) {
     const typing = typingSchema.safeParse(await platform.local.get(typingKey(sender.url)));
     const state = await platform.getTab(sender.tabId);
     await platform.setTab(sender.tabId, { url: sender.url, picking: state?.picking ?? false });
+    const settings = readSettings(await platform.local.get('settings'));
     return {
       ok: true,
+      ...settings,
       ...(project ? { projectName: project.name } : {}),
       extraMasks: project?.extraMasks ?? [],
       devOrigins: project?.devOrigins ?? [],
@@ -199,7 +202,7 @@ export function createHandlers(store: Store, platform: Platform) {
       case 'overlay/hello':
         return hello(sender);
       case 'overlay/closed':
-        await platform.setTab(sender.tabId, null);
+        await platform.setTab(sender.tabId, { url: sender.url, picking: false, hidden: true });
         return { ok: true };
       case 'overlay/mode':
         await platform.setTab(sender.tabId, {

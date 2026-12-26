@@ -15,8 +15,15 @@ import {
   type Typing,
 } from '../core/messages';
 import { isDevAddress, originOf, routeKey } from '../core/project';
-import type { Note, NoteDraft, Place, Rect, Source } from '../core/schema';
-import { LIMITS } from '../core/schema';
+import type { Note, NoteDraft, Place, Rect, Source, StyleProperty } from '../core/schema';
+import { LIMITS, styleChangeSchema } from '../core/schema';
+import {
+  holdLabel,
+  isHolding,
+  type Modifiers,
+  readSettings,
+  type Settings,
+} from '../core/settings';
 import { componentOf } from '../core/source-frames';
 import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
 import {
@@ -28,11 +35,12 @@ import {
   shadowOf,
   viewportRect,
 } from './dom';
-import { fingerprint, labelOf, visibleText } from './fingerprint';
+import { fingerprint, labelOf, similarTo, visibleText } from './fingerprint';
 import { isMasked, maskRects, maskSelector } from './mask';
 import { type Draft, NoteBox } from './notebox';
 import { type PickMode, startPicker } from './picker';
 import { type Pin, Pins } from './pins';
+import { createPreview, currentValues, onlyText } from './preview';
 import { px } from './px';
 import { askProbe, readErrors, resolveSource, watchErrors } from './source-lookup';
 import { CSS_TEXT } from './styles';
@@ -58,6 +66,15 @@ type BoxState = {
   saving: boolean;
   armed: boolean;
   blurs: number;
+  /** Clicks add elements to this note until it is switched off. */
+  adding: boolean;
+  /** The controls for trying values on the page are open. */
+  trying: boolean;
+  /** The page is shown as it was, to compare. */
+  before: boolean;
+  /** What could be tried, as it was at the pick. */
+  current?: Record<StyleProperty, string> | undefined;
+  words?: string | undefined;
 };
 
 type Picked = {
@@ -86,7 +103,8 @@ type View = {
   repin: string | null;
   frozen: boolean;
   stale: boolean;
-  hidden: boolean;
+  /** The keys that switch picking on are down. */
+  held: boolean;
 };
 
 /** What a picture still to be taken is of, and what each part of it showed at the pick. */
@@ -111,7 +129,7 @@ const START: View = {
   repin: null,
   frozen: false,
   stale: false,
-  hidden: false,
+  held: false,
 };
 
 const BOX_WIDTH = 320;
@@ -133,6 +151,9 @@ export function createOverlay() {
   let observer: MutationObserver | null = null;
   let timers: number[] = [];
 
+  let settings: Settings = readSettings({});
+  let lastPress = Number.NEGATIVE_INFINITY;
+  const preview = createPreview();
   let notes: Note[] = [];
   let extraMasks: string[] = [];
   let devOrigins: string[] = [];
@@ -226,7 +247,12 @@ export function createOverlay() {
     render(<App />, layer);
 
     picker = startPicker({
-      mode: () => (view.value.editor ? 'idle' : view.value.mode),
+      mode: () => picking(),
+      keys: onKeys,
+      holding: () => view.value.held,
+      touched: () => {
+        if (picking() === 'idle') lastPress = performance.now();
+      },
       frozen: () => view.value.frozen,
       hover: onHover,
       pick: onPick,
@@ -277,6 +303,7 @@ export function createOverlay() {
 
   /** The extension was updated or removed under this page: leave only the notice. */
   function retire() {
+    preview.clear();
     picker?.stop();
     observer?.disconnect();
     for (const timer of timers) clearInterval(timer);
@@ -297,6 +324,7 @@ export function createOverlay() {
     navigation()?.removeEventListener('navigatesuccess', checkRoute);
     window.removeEventListener('pagehide', flushTyping);
     if (view.value.frozen) freeze(false);
+    preview.clear();
     if (layer) render(null, layer);
     host?.remove();
     host = shadow = layer = picker = observer = null;
@@ -315,6 +343,9 @@ export function createOverlay() {
         title: document.title.slice(0, 500),
       }),
     );
+    const kept = settings.keepPicking;
+    settings = { hold: reply.hold, keepPicking: reply.keepPicking };
+    if (kept !== settings.keepPicking) setMode(settings.keepPicking ? 'element' : 'idle');
     notes = reply.notes;
     extraMasks = reply.extraMasks;
     devOrigins = reply.devOrigins;
@@ -329,7 +360,14 @@ export function createOverlay() {
     if (route === lastRoute) return;
     lastRoute = route;
     found.clear();
-    set({ pins: [], openPin: null });
+    const { box } = view.value;
+    set({
+      pins: [],
+      openPin: null,
+      ...(box
+        ? { box: { ...box, message: 'The page changed. Your note keeps what you picked.' } }
+        : {}),
+    });
     // Let the new route draw before looking for its notes.
     window.setTimeout(() => void hello(false).catch(() => undefined), 100);
   }
@@ -346,6 +384,8 @@ export function createOverlay() {
 
   /** In slices, so that a page with many notes stays smooth. */
   async function runAttach() {
+    // Values being tried are not the page's own, so nothing is judged by them.
+    if (preview.active()) return;
     const run = ++attachRun;
     lastAttach = performance.now();
     const attacher: Attacher = createAttacher(extraMasks);
@@ -411,8 +451,8 @@ export function createOverlay() {
 
   let drawn = '';
   function follow() {
-    const { box, pins: shown, mode } = view.value;
-    const tracked = box ? box.elements : mode === 'element' && hover ? [hover] : [];
+    const { box, pins: shown } = view.value;
+    const tracked = box ? box.elements : picking() === 'element' && hover ? [hover] : [];
     const moving = [...found.values()].flatMap((f) => (f.element ? [f.element] : []));
     if (!tracked.length && !shown.length && !moving.length) return;
     const now = [...tracked, ...moving]
@@ -428,7 +468,8 @@ export function createOverlay() {
 
   function redraw() {
     frame = 0;
-    const { box, mode } = view.value;
+    const { box } = view.value;
+    const mode = picking();
     const outlines: Outline[] = [];
     let tag: View['tag'] = null;
     if (box) {
@@ -448,8 +489,9 @@ export function createOverlay() {
       const outline = outlineOf(hover, 'hover');
       outlines.push(outline);
       const component = componentFor(hover);
+      const size = `${Math.round(outline.width)}×${Math.round(outline.height)}`;
       tag = {
-        text: [labelOf(hover, mask()), component].filter(Boolean).join(' · '),
+        text: [labelOf(hover, mask()), component, size].filter(Boolean).join(' · '),
         x: Math.max(0, outline.x),
         y: outline.y > 24 ? outline.y - 22 : outline.y + outline.height + 4,
       };
@@ -458,7 +500,7 @@ export function createOverlay() {
   }
 
   function covers(): View['covers'] {
-    if (view.value.mode !== 'element') return [];
+    if (picking() !== 'element') return [];
     return [...document.querySelectorAll('iframe, frame')]
       .filter((frame) => !frameDocument(frame))
       .flatMap((element) => {
@@ -487,6 +529,29 @@ export function createOverlay() {
 
   // ---- Picking ----
 
+  /**
+   * How a click is taken now. A mode chosen from the toolbar stays; otherwise picking lasts
+   * as long as the keys are held.
+   */
+  function picking(): PickMode {
+    const { mode, held, editor, box } = view.value;
+    if (editor) return 'idle';
+    if (mode !== 'idle') return mode;
+    return held || box?.adding ? 'element' : 'idle';
+  }
+
+  function onKeys(keys: Modifiers | null): boolean {
+    const held = !!keys && isHolding(settings.hold, keys);
+    if (held === view.value.held) return false;
+    set({ held });
+    if (!held && view.value.mode === 'idle') {
+      hover = null;
+      hoverChain = [];
+    }
+    scheduleRedraw();
+    return held;
+  }
+
   function setMode(mode: PickMode) {
     if (mode === view.value.mode) return;
     set({ mode, repin: mode === 'idle' ? null : view.value.repin });
@@ -514,7 +579,27 @@ export function createOverlay() {
     ...patch,
   });
 
-  const boxIsBusy = (box: BoxState) => box.draft.remark.trim() !== '' || !!box.draft.textEdit;
+  const boxIsBusy = (box: BoxState) =>
+    box.draft.remark.trim() !== '' || !!box.draft.textEdit || !!box.draft.tried?.length;
+
+  /** Puts what the box says on the page, or takes it off again. */
+  function syncPreview() {
+    const { box } = view.value;
+    const element = box?.elements[0];
+    if (box?.target !== 'element' || !element) {
+      preview.clear();
+      return;
+    }
+    const elements = box.draft.appliesTo === 'all-similar' ? similarTo(element).all : [element];
+    // The picked one first: it is the one that gets the words.
+    preview.show(
+      [element, ...elements.filter((el) => el !== element)],
+      box.draft.tried ?? [],
+      box.draft.textEdit?.to,
+    );
+    if (box.before) preview.compare(true);
+    scheduleRedraw();
+  }
 
   const pageNow = (): NoteDraft['page'] => ({
     url: cleanUrl(location.href),
@@ -555,6 +640,9 @@ export function createOverlay() {
 
   function openBox(next: Partial<BoxState> & Pick<BoxState, 'target' | 'elements'>) {
     discard(view.value.box);
+    preview.clear();
+    const only = next.target === 'element' ? next.elements[0] : undefined;
+    const words = only && !isMasked(only, mask()) ? onlyText(only)?.nodeValue : undefined;
     const box: BoxState = {
       id: `${channel}-${++boxes}`,
       picked: readNow(next.elements, next.range, next.area),
@@ -564,9 +652,15 @@ export function createOverlay() {
       saving: false,
       armed: false,
       blurs: 0,
+      adding: false,
+      trying: false,
+      before: false,
+      ...(only ? { current: currentValues(only) } : {}),
+      ...(words ? { words: cleanText(words, 2000) } : {}),
       ...next,
     };
     set({ box, editor: null, openPin: null });
+    syncPreview();
     redraw();
     reportBox();
   }
@@ -594,15 +688,19 @@ export function createOverlay() {
       return;
     }
     if (box) {
-      if (add && (box.target === 'element' || box.target === 'elements')) {
+      if ((add || box.adding) && (box.target === 'element' || box.target === 'elements')) {
         const at = box.elements.indexOf(element);
         const elements =
           at === -1 ? [...box.elements, element] : box.elements.filter((e) => e !== element);
         if (!elements.length || elements.length > LIMITS.places) return;
         discard(box);
+        preview.clear();
+        const { textEdit: _words, tried: _tried, ...draft } = box.draft;
         set({
           box: {
             ...box,
+            // Values are tried on one element only.
+            ...(elements.length > 1 ? { draft, trying: false } : {}),
             picked: readNow(elements),
             target: elements.length > 1 ? 'elements' : 'element',
             elements,
@@ -633,6 +731,7 @@ export function createOverlay() {
     if (found === null) return;
     const from = cleanText(found, 2000);
     discard(view.value.box);
+    preview.clear();
     set({
       box: null,
       editor: { element, from, value: from, style: editorStyle(element) },
@@ -687,6 +786,7 @@ export function createOverlay() {
     if (view.value.box && boxIsBusy(view.value.box)) return;
     if (!done) {
       discard(view.value.box);
+      preview.clear();
       set({ box: null, outlines: [{ ...rect, kind: 'area' }] });
       return;
     }
@@ -779,10 +879,23 @@ export function createOverlay() {
         direction === 'up' ? current && parentOf(current) : box.chain[box.chain.length - 1];
       if (!current || !next || next === document.documentElement) return;
       const chain = direction === 'up' ? [...box.chain, current] : box.chain.slice(0, -1);
+      // Stepping to another box starts its trials afresh.
       discard(box);
+      preview.clear();
+      const { textEdit: _words, tried: _tried, ...draft } = box.draft;
       const picked = readNow([next]);
+      const words = isMasked(next, mask()) ? undefined : onlyText(next)?.nodeValue;
       set({
-        box: { ...box, picked, elements: [next], places: [fingerprint(next, extraMasks)], chain },
+        box: {
+          ...box,
+          draft,
+          picked,
+          elements: [next],
+          places: [fingerprint(next, extraMasks)],
+          current: currentValues(next),
+          words: words ? cleanText(words, 2000) : undefined,
+          chain,
+        },
       });
       redraw();
       reportBox();
@@ -802,8 +915,9 @@ export function createOverlay() {
   // ---- Keys ----
 
   function onKey(event: KeyboardEvent, own: boolean): boolean {
-    const { mode, box, editor } = view.value;
-    if (event.altKey && event.shiftKey && event.code === 'KeyF') {
+    const { box, editor, held } = view.value;
+    const mode = picking();
+    if (event.code === 'KeyF' && (held || (event.altKey && event.shiftKey))) {
       freeze(!view.value.frozen);
       return true;
     }
@@ -814,7 +928,13 @@ export function createOverlay() {
       return true;
     }
     const inBox = own && shadow?.activeElement?.localName === 'textarea';
-    if (box && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    // With the page in use, its own Ctrl+Enter is left alone.
+    if (
+      box &&
+      event.key === 'Enter' &&
+      (event.ctrlKey || event.metaKey) &&
+      (own || mode !== 'idle')
+    ) {
       void save();
       return true;
     }
@@ -843,7 +963,7 @@ export function createOverlay() {
       step(arrow);
       return true;
     }
-    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (!held && (event.ctrlKey || event.metaKey || event.altKey)) return false;
     const focused = document.activeElement;
     if (focused?.matches('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))
       return false;
@@ -855,8 +975,11 @@ export function createOverlay() {
       onPick(hover, false);
       return true;
     }
+    // While the keys are held, letters belong to the browser's own shortcuts.
+    if (held) return false;
     const key = event.key.toLowerCase();
-    if (key === 'e') setMode('element');
+    if (key === 'f') freeze(!view.value.frozen);
+    else if (key === 'e') setMode('element');
     else if (key === 't') setMode('text');
     else if (key === 'a') setMode('area');
     else if (key === 'p') openPage();
@@ -870,7 +993,7 @@ export function createOverlay() {
       if (on) animation.pause();
       else animation.play();
     }
-    if (on) toast('The page is frozen. Press Alt+Shift+F to release it.');
+    if (on) toast('The page is frozen. Unfreeze it from the toolbar.');
     else set({ toast: null });
   }
 
@@ -892,6 +1015,7 @@ export function createOverlay() {
     set({ box: { ...rest, draft, armed: false } });
     keepTyping();
     if (patch.kind && patch.kind !== box.draft.kind) reportBox();
+    if ('appliesTo' in patch) syncPreview();
   }
 
   function typingOf(box: BoxState): Typing | null {
@@ -900,6 +1024,7 @@ export function createOverlay() {
       kind: box.draft.kind,
       remark: box.draft.remark,
       ...(box.draft.textEdit ? { textEdit: box.draft.textEdit } : {}),
+      ...(box.draft.tried?.length ? { tried: box.draft.tried } : {}),
       target: box.target === 'page' ? box.draft.scope : 'element',
       selector: box.places[0]?.selector ?? '',
     };
@@ -909,8 +1034,7 @@ export function createOverlay() {
     clearTimeout(typingTimer);
     typingTimer = undefined;
     const { box } = view.value;
-    if (box)
-      quietly({ type: 'typing/save', url: location.href.slice(0, 4000), typing: typingOf(box) });
+    if (box) quietly({ type: 'typing/save', url: box.picked.page.url, typing: typingOf(box) });
   }
 
   function keepTyping() {
@@ -923,6 +1047,7 @@ export function createOverlay() {
       kind: typing.kind,
       remark: typing.remark,
       ...(typing.textEdit ? { textEdit: typing.textEdit } : {}),
+      ...(typing.tried ? { tried: typing.tried } : {}),
     });
     if (typing.target !== 'element') {
       openBox({
@@ -949,9 +1074,11 @@ export function createOverlay() {
   function closeBox() {
     clearTimeout(typingTimer);
     typingTimer = undefined;
+    const url = view.value.box?.picked.page.url ?? location.href.slice(0, 4000);
     discard(view.value.box);
+    preview.clear();
     set({ box: null, outlines: [], tag: null });
-    quietly({ type: 'typing/save', url: location.href.slice(0, 4000), typing: null });
+    quietly({ type: 'typing/save', url, typing: null });
     reportBox();
   }
 
@@ -965,6 +1092,8 @@ export function createOverlay() {
     window.setTimeout(() => {
       const { box } = view.value;
       if (!box || box.saving || document.activeElement === host || !document.hasFocus()) return;
+      // Using the page while a note is open is ordinary.
+      if (performance.now() - lastPress < 600) return;
       set({ box: { ...box, blurs: box.blurs + 1 } });
     }, 50);
   }
@@ -977,6 +1106,7 @@ export function createOverlay() {
       target,
       remark: box.draft.remark.slice(0, LIMITS.remark),
       ...(box.draft.textEdit ? { textEdit: box.draft.textEdit } : {}),
+      ...(box.draft.tried?.length ? { tried: box.draft.tried } : {}),
       appliesTo: box.draft.appliesTo,
       screen: { mode: box.draft.screenMode, ...box.picked.screen },
       page: box.picked.page,
@@ -989,7 +1119,9 @@ export function createOverlay() {
   async function save() {
     const { box } = view.value;
     if (!box || box.saving || !boxIsBusy(box)) return;
-    set({ box: { ...box, saving: true } });
+    // The page goes back to its own values before anything else happens.
+    preview.clear();
+    set({ box: { ...box, saving: true, before: false } });
     let reply: ReturnType<typeof draftReplySchema.parse>;
     try {
       reply = draftReplySchema.parse(
@@ -1000,6 +1132,7 @@ export function createOverlay() {
     }
     if (!reply.ok) {
       set({ box: { ...box, saving: false, message: reply.error } });
+      syncPreview();
       return;
     }
     const { note } = reply;
@@ -1052,6 +1185,7 @@ export function createOverlay() {
     note.attach = 'attached';
     found.set(noteId, { state: 'attached', element });
     redraw();
+    if (!settings.keepPicking) setMode('idle');
     toast(`N${note.number} is pinned here`);
     await lookUp(noteId, places, answers);
   }
@@ -1153,6 +1287,7 @@ export function createOverlay() {
     if (!after) {
       conceal(true);
       still(true);
+      preview.compare(true);
       await painted();
     }
     const rect = shotRect(key, which);
@@ -1180,6 +1315,7 @@ export function createOverlay() {
     if (after || !reply.ok) {
       still(false);
       conceal(false);
+      preview.compare(view.value.box?.before ?? false);
     }
     return reply;
   }
@@ -1304,7 +1440,7 @@ export function createOverlay() {
   }
 
   function Toolbar() {
-    const { mode, frozen } = view.value;
+    const { mode, frozen, held } = view.value;
     const button = (text: string, label: string, pressed: boolean, act: () => void) => (
       <button
         type="button"
@@ -1317,10 +1453,18 @@ export function createOverlay() {
         {text}
       </button>
     );
+    const unfreeze =
+      frozen && button('Unfreeze', 'Let the page move again', false, () => freeze(false));
     if (mode === 'idle') {
+      const keys = holdLabel(settings.hold, /Mac/.test(navigator.platform));
       return (
         <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
-          {button('Add note', 'Add note', false, () => setMode('element'))}
+          <span class="keys">
+            {held ? 'Click to note. Let go to stop.' : `Hold ${keys} to pick`}
+          </span>
+          {button('Keep picking', 'Pick without holding keys', false, () => setMode('element'))}
+          {button('Page', 'Note the whole page', false, openPage)}
+          {unfreeze}
           {button('×', 'Hide DOMNote on this page', false, () => unmount(true))}
         </div>
       );
@@ -1331,6 +1475,7 @@ export function createOverlay() {
         {button('Text', 'Note selected words (T)', mode === 'text', () => setMode('text'))}
         {button('Area', 'Note an area (A)', mode === 'area', () => setMode('area'))}
         {button('Page', 'Note the whole page (P)', false, openPage)}
+        {unfreeze}
         {button('Done', 'Stop picking (Esc)', false, () => {
           if (view.value.box && !boxIsBusy(view.value.box)) closeBox();
           setMode('idle');
@@ -1338,6 +1483,57 @@ export function createOverlay() {
         <span class="hint">{frozen ? 'Page frozen' : 'Hold Alt to use the page'}</span>
       </div>
     );
+  }
+
+  /** The controls for trying values, for a note on one element. */
+  function tryOn(box: BoxState) {
+    const current = box.current;
+    if (box.target !== 'element' || !current) return null;
+    const update = (draft: Partial<Draft>) => {
+      const now = view.value.box;
+      if (!now) return;
+      set({ box: { ...now, before: false, armed: false, draft: { ...now.draft, ...draft } } });
+      syncPreview();
+      keepTyping();
+    };
+    const from = (property: StyleProperty) =>
+      styleChangeSchema.shape.from.safeParse(current[property]).success
+        ? current[property]
+        : 'auto';
+    return {
+      open: box.trying,
+      toggle: () => set({ box: { ...box, trying: !box.trying } }),
+      panel: {
+        current,
+        tried: box.draft.tried ?? [],
+        words:
+          box.words === undefined
+            ? null
+            : { from: box.words, to: box.draft.textEdit?.to ?? box.words },
+        showingBefore: box.before,
+        setValue: (property: StyleProperty, value: string | null) => {
+          const rest = (view.value.box?.draft.tried ?? []).filter((t) => t.property !== property);
+          const change = { property, from: from(property), to: value ?? '' };
+          const good = value !== null && value !== current[property];
+          update({
+            tried: good && styleChangeSchema.safeParse(change).success ? [...rest, change] : rest,
+          });
+        },
+        setWords: (value: string) => {
+          const was = box.words ?? '';
+          const changed = value.trim() !== '' && value.trim() !== was;
+          update({ textEdit: changed ? { from: was, to: value } : undefined });
+        },
+        compare: (before: boolean) => {
+          const now = view.value.box;
+          if (!now) return;
+          set({ box: { ...now, before } });
+          preview.compare(before);
+          scheduleRedraw();
+        },
+        reset: () => update({ tried: [], textEdit: undefined }),
+      },
+    };
   }
 
   function App() {
@@ -1441,6 +1637,18 @@ export function createOverlay() {
               reportBox();
               toast('Write the note in the DOMNote side panel.');
             }}
+            tryOn={tryOn(box)}
+            more={
+              box.target === 'element' || box.target === 'elements'
+                ? {
+                    on: box.adding,
+                    toggle: () => {
+                      set({ box: { ...box, adding: !box.adding } });
+                      scheduleRedraw();
+                    },
+                  }
+                : null
+            }
           />
         )}
         {state.toast && (
@@ -1453,8 +1661,8 @@ export function createOverlay() {
   }
 
   return {
-    /** Starts picking without being told to: for the sample page. */
-    start: () => handle({ type: 'overlay/start', picking: true }),
+    /** Starts without being told to: for the sample page. */
+    start: () => handle({ type: 'overlay/start', picking: false }),
     listen(unwrap: (raw: unknown) => unknown = (raw) => raw) {
       chrome.runtime.onMessage.addListener((raw, sender, respond) => {
         // Only the extension itself gives orders.

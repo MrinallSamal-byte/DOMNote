@@ -2,7 +2,7 @@
 
 import { collapse, cut, stripInvisible } from './clean';
 import { briefId } from './project';
-import type { Loc, Note, Place, Project } from './schema';
+import type { Loc, Note, Place, Project, StyleChange, StyleProperty } from './schema';
 
 export const MAX_BRIEF_CHARS = 60_000;
 /** A reply is read up to this many entries, so a brief never holds more notes. */
@@ -53,11 +53,25 @@ export function quote(text: string): string {
     .join('\n');
 }
 
-export function whatIWant(note: Pick<Note, 'textEdit' | 'remark'>): string {
+export const STYLE_NAMES: Record<StyleProperty, string> = {
+  'font-size': 'text size',
+  color: 'text colour',
+  'background-color': 'background colour',
+  padding: 'space inside',
+  margin: 'space around',
+  width: 'width',
+  height: 'height',
+};
+
+export const changeLine = (change: StyleChange): string =>
+  `Change the ${STYLE_NAMES[change.property]} (CSS \`${change.property}\`) from ${change.from} to ${change.to}.`;
+
+export function whatIWant(note: Pick<Note, 'textEdit' | 'remark' | 'tried'>): string {
   const parts: string[] = [];
   if (note.textEdit) {
     parts.push(`Change the text "${note.textEdit.from}" to "${note.textEdit.to}".`);
   }
+  if (note.tried?.length) parts.push(note.tried.map(changeLine).join('\n'));
   if (note.remark.trim()) parts.push(note.remark);
   return parts.join('\n\n');
 }
@@ -232,6 +246,11 @@ function section(note: Note, input: BriefInput, trim: Trim): string {
   const applies = appliesLine(note);
   if (applies) details.push(applies);
   details.push(screenLine(note));
+  if (note.tried?.length) {
+    details.push(
+      '- **Tried on the page:** I saw these values and want them. Use a token or class of the project that gives the same value where there is one.',
+    );
+  }
   if (note.target === 'area') details.push('- **Note:** I marked an area, not one element.');
 
   const single = note.target === 'element' || note.target === 'text' ? note.places[0] : undefined;

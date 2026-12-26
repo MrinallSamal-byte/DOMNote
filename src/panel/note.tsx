@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { label } from '../core/brief';
 import type { Kind, Note } from '../core/schema';
 import { canMove, STATUS_LABELS } from '../core/status';
-import { aboutOf, Back, Badge, KIND_LABELS, Picture, remarkOf } from './common';
+import { aboutOf, Back, Badge, changesOf, KIND_LABELS, Picture, remarkOf } from './common';
 import { act, data, getStore, show } from './state';
 
 const when = (at: string) => new Date(at).toLocaleString();
@@ -164,7 +164,7 @@ export function NoteView({ id }: { id: string }) {
             <button
               type="button"
               class="primary"
-              disabled={!remark.trim() && !note.textEdit}
+              disabled={!remark.trim() && !note.textEdit && !note.tried?.length}
               onClick={() => void saveEdit()}
             >
               Save
@@ -177,11 +177,12 @@ export function NoteView({ id }: { id: string }) {
       ) : (
         <>
           <p class="card">{remarkOf(note)}</p>
-          {note.textEdit && note.remark && (
-            <p class="muted">
-              Text: “{note.textEdit.from}” → “{note.textEdit.to}”
-            </p>
-          )}
+          {note.remark &&
+            changesOf(note).map((line) => (
+              <p key={line} class="muted">
+                {line}
+              </p>
+            ))}
         </>
       )}
       {note.attach === 'lost' && (

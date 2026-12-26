@@ -1,0 +1,42 @@
+// The user's choices about how picking is switched on.
+
+import { z } from 'zod';
+
+export const HOLD_KEYS = ['alt+shift', 'ctrl+shift', 'ctrl+alt'] as const;
+export type HoldKeys = (typeof HOLD_KEYS)[number];
+
+export const settingsSchema = z.object({
+  /** Picking is on while these are held down. */
+  hold: z.enum(HOLD_KEYS).catch('alt+shift'),
+  /** For those who cannot hold keys: picking stays on until Done is pressed. */
+  keepPicking: z.boolean().catch(false),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+
+export const readSettings = (value: unknown): Settings =>
+  settingsSchema.parse(typeof value === 'object' && value ? value : {});
+
+export type Modifiers = {
+  altKey: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+};
+
+/** Exactly these keys: another one held with them means another shortcut. */
+export function isHolding(hold: HoldKeys, keys: Modifiers): boolean {
+  if (keys.metaKey) return false;
+  return (
+    keys.altKey === hold.includes('alt') &&
+    keys.shiftKey === hold.includes('shift') &&
+    keys.ctrlKey === hold.includes('ctrl')
+  );
+}
+
+export function holdLabel(hold: HoldKeys, mac: boolean): string {
+  const names = { alt: mac ? 'Option' : 'Alt', shift: 'Shift', ctrl: 'Ctrl' };
+  return hold
+    .split('+')
+    .map((key) => names[key as keyof typeof names])
+    .join('+');
+}

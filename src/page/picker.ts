@@ -1,6 +1,7 @@
 // Turns mouse and keys into picks. While picking, the page does not get the clicks.
 // Only events made by a person count: a page cannot click for the user.
 
+import type { Modifiers } from '../core/settings';
 import { allRoots, deepTarget, frameDocument, HOST_TAG, isElement } from './dom';
 import { seenAt } from './visible';
 
@@ -17,7 +18,19 @@ export type PickerHandlers = {
   /** True when the key was used, so the page should not see it. */
   key: (event: KeyboardEvent, own: boolean) => boolean;
   scrolled: () => void;
+  /**
+   * Told which keys are down, by every key and mouse event. True when this one has just
+   * switched picking on.
+   */
+  keys: (event: Modifiers | null) => boolean;
+  /** True while the keys that switch picking on are held. */
+  holding: () => boolean;
+  /** The page itself was pressed, by a person. */
+  touched: () => void;
 };
+
+/** A press that moves further than this draws an area. */
+const DRAG = 12;
 
 /** The element a person sees under the mouse, which is not always the one that was hit. */
 function seenTarget(event: Event): Element | null {
@@ -58,6 +71,23 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
   const abort = new AbortController();
   const listening = new WeakSet<Window>();
   let drag: { x: number; y: number } | null = null;
+  // A press that was taken keeps the rest of its events, even if the keys are let go.
+  let taken = false;
+  let dragging = false;
+  let swallow = false;
+  let mouse: { x: number; y: number } | null = null;
+
+  /** Keys can be read from mouse events too, so the focus may be anywhere. */
+  function read(event: Event) {
+    if (!event.isTrusted) return;
+    if (!handlers.keys(event as MouseEvent)) return;
+    // Picking has just come on: show what is under the mouse, and take up selected words.
+    if (mouse) handlers.hover(seenAt(document, mouse.x, mouse.y));
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) {
+      handlers.text(selection.getRangeAt(0).cloneRange());
+    }
+  }
 
   const offset = (view: Window) => {
     let x = 0;
@@ -83,13 +113,27 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
     const options = { capture: true, signal: abort.signal, passive: false } as const;
 
     const block = (event: Event) => {
-      const mode = handlers.mode();
       // Events made by scripts pass by untouched: the page's own code must keep working,
       // and they can never pick anything.
-      if (mode === 'idle' || !event.isTrusted || isOwnEvent(event)) return;
+      if (!event.isTrusted || isOwnEvent(event)) return;
+      if (event.type !== 'submit') read(event);
+      if (event.type === 'pointerdown') {
+        taken = false;
+        swallow = false;
+        handlers.touched();
+      }
+      const mode = handlers.mode();
+      if (mode === 'idle') {
+        if (taken && /pointerup|mouseup|click/.test(event.type)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        return;
+      }
+      if (event.type === 'pointerdown') taken = true;
       const mouse = event as MouseEvent;
       // Holding Alt lets the page work, to open a menu for example.
-      if (mouse.altKey) {
+      if (mouse.altKey && !handlers.holding()) {
         // Chrome would download a link clicked with Alt. Follow it instead.
         const link = event.type === 'click' ? deepTarget(event)?.closest('a[href]') : null;
         if (link) {
@@ -125,13 +169,34 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
         }
         return;
       }
+      if (event.type === 'pointerdown' && mouse.button === 0) {
+        drag = at(mouse, view);
+        dragging = false;
+      }
+      if (event.type === 'pointerup' && drag) {
+        const start = drag;
+        drag = null;
+        if (dragging) {
+          dragging = false;
+          swallow = true;
+          handlers.area(start, at(mouse, view), true);
+          return;
+        }
+      }
       if (!target) return;
+      // Shift adds to the note, unless it is one of the keys that switched picking on.
+      const add = mouse.shiftKey && !handlers.holding();
       if (event.type === 'click' && mouse.button === 0 && mouse.detail <= 1) {
-        handlers.pick(target, mouse.shiftKey);
+        if (!swallow) handlers.pick(target, add);
+        swallow = false;
+      }
+      // On a Mac, a click with Ctrl held arrives as a menu request.
+      if (event.type === 'contextmenu' && mouse.ctrlKey && handlers.holding()) {
+        handlers.pick(target, false);
       }
       // Disabled controls get no click event, only pointer events.
       if (event.type === 'pointerup' && mouse.button === 0 && target.closest(':disabled')) {
-        handlers.pick(target, mouse.shiftKey);
+        handlers.pick(target, add);
       }
       if (event.type === 'dblclick') handlers.doublePick(target);
     };
@@ -140,7 +205,16 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
     view.addEventListener(
       'pointermove',
       (event) => {
+        read(event);
+        if (event.isTrusted) mouse = at(event, view);
         const mode = handlers.mode();
+        if (drag && event.isTrusted && event.buttons === 0) drag = null;
+        if (mode === 'element' && drag && event.isTrusted) {
+          const now = at(event, view);
+          dragging ||= Math.hypot(now.x - drag.x, now.y - drag.y) > DRAG;
+          if (dragging) handlers.area(drag, now, false);
+          return;
+        }
         if (mode === 'area' && drag && event.isTrusted) {
           handlers.area(drag, at(event, view), false);
           return;
@@ -156,6 +230,7 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       'keydown',
       (event) => {
         if (!event.isTrusted) return;
+        read(event);
         const own = isOwnEvent(event);
         const used = handlers.key(event, own);
         if (used) event.preventDefault();
@@ -169,6 +244,10 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
       view.addEventListener(
         type,
         (event) => {
+          const before = handlers.holding();
+          read(event);
+          // Letting go of Alt alone would otherwise move the focus to the browser's menu.
+          if (before && !handlers.holding()) event.preventDefault();
           if (isOwnEvent(event)) event.stopImmediatePropagation();
         },
         options,
@@ -196,6 +275,14 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
         options,
       );
     }
+    // A key let go while another window had the focus is never heard of.
+    view.addEventListener(
+      'blur',
+      (event) => {
+        if (event.target === view) handlers.keys(null);
+      },
+      options,
+    );
     view.addEventListener('scroll', handlers.scrolled, options);
     view.addEventListener('resize', handlers.scrolled, options);
   }

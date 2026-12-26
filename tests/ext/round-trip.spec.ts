@@ -146,7 +146,7 @@ test('the release build: sample page to copied brief, with no errors', async () 
   // driven by mouse and keys, as a person would.
   await expect(sample.locator('domnote-overlay')).toBeAttached();
   await sample.waitForTimeout(1500);
-  await sample.getByRole('heading', { name: 'Pro' }).click();
+  await sample.getByRole('heading', { name: 'Pro' }).click({ modifiers: ['Alt', 'Shift'] });
   await sample.waitForTimeout(300);
   await sample.keyboard.type('Practice note.');
   await sample.keyboard.press('Control+Enter');

@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { AppliesTo, Kind } from '../core/schema';
+import type { AppliesTo, Kind, StyleChange } from '../core/schema';
 import { px } from './px';
+import { TryPanel, type TryProps } from './try';
 
 export type Draft = {
   kind: Kind;
   remark: string;
   textEdit?: { from: string; to: string } | undefined;
+  tried?: StyleChange[] | undefined;
   appliesTo: AppliesTo;
   screenMode: 'any' | 'around';
   errors: string[];
@@ -31,6 +33,10 @@ export type BoxProps = {
   lostFocus: () => void;
   usePanel: boolean;
   typeInPanel: () => void;
+  /** For one element: values can be tried on the page. */
+  tryOn: { open: boolean; toggle: () => void; panel: TryProps } | null;
+  /** For elements: more can be added to the same note. */
+  more: { on: boolean; toggle: () => void } | null;
 };
 
 const KINDS: [Kind, string][] = [
@@ -65,8 +71,40 @@ export function NoteBox(props: BoxProps) {
     </button>
   );
 
+  // The box grows and shrinks with what it shows, and its buttons must stay on screen.
+  const frame = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    if (!box) return;
+    const lowest = window.innerHeight - box.offsetHeight - 8;
+    box.style.top = `${Math.max(8, Math.min(props.position.top, lowest))}px`;
+  });
+
+  // Out of the way while more elements are clicked: the box would cover some of them.
+  if (props.more?.on) {
+    return (
+      <section ref={frame} class="panel box adding" role="dialog" aria-label="New note">
+        <header>
+          <strong>{props.title}</strong>
+        </header>
+        <p class="note">Click the others. Click one again to take it off.</p>
+        <div class="row end">
+          <button type="button" aria-pressed="true" onClick={human(props.more.toggle)}>
+            Done adding
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section class="panel box" style={px(props.position)} role="dialog" aria-label="New note">
+    <section
+      ref={frame}
+      class="panel box"
+      style={px(props.position)}
+      role="dialog"
+      aria-label="New note"
+    >
       <header>
         <strong>{props.title}</strong>
         {props.canStep && (
@@ -95,6 +133,23 @@ export function NoteBox(props: BoxProps) {
           Text: “{draft.textEdit.from}” → “{draft.textEdit.to}”
         </p>
       )}
+      {props.more && (
+        <div class="row" style={{ margin: '0 0 8px' }}>
+          <button type="button" onClick={human(props.more.toggle)}>
+            Add more elements
+          </button>
+          {props.tryOn && (
+            <button
+              type="button"
+              aria-pressed={props.tryOn.open}
+              onClick={human(props.tryOn.toggle)}
+            >
+              Try changes
+            </button>
+          )}
+        </div>
+      )}
+      {props.tryOn?.open && <TryPanel {...props.tryOn.panel} />}
       <fieldset
         class="row"
         style={{ border: 0, padding: 0, margin: '0 0 8px' }}
@@ -105,7 +160,11 @@ export function NoteBox(props: BoxProps) {
       <textarea
         ref={input}
         aria-label="Your note"
-        placeholder={draft.textEdit ? 'Anything else? (optional)' : PLACEHOLDER[draft.kind]}
+        placeholder={
+          draft.textEdit || draft.tried?.length
+            ? 'Anything else? (optional)'
+            : PLACEHOLDER[draft.kind]
+        }
         value={draft.remark}
         maxLength={4000}
         onInput={(event) => change({ remark: event.currentTarget.value })}
@@ -176,7 +235,9 @@ export function NoteBox(props: BoxProps) {
         <button
           type="button"
           class="primary"
-          disabled={props.saving || (!draft.remark.trim() && !draft.textEdit)}
+          disabled={
+            props.saving || (!draft.remark.trim() && !draft.textEdit && !draft.tried?.length)
+          }
           onClick={human(props.save)}
         >
           Save note

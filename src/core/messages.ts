@@ -10,14 +10,17 @@ import {
   placeSchema,
   rectSchema,
   sourceSchema,
+  styleChangeSchema,
   textEditSchema,
 } from './schema';
+import { HOLD_KEYS } from './settings';
 
 /** A remark that is still being typed, kept so that a reload does not lose it. */
 export const typingSchema = z.object({
   kind: kindSchema,
   remark: z.string().max(4000),
   textEdit: textEditSchema.optional(),
+  tried: z.array(styleChangeSchema).max(7).optional(),
   target: z.enum(['element', 'page', 'site']),
   selector: z.string().max(1000),
 });
@@ -136,6 +139,8 @@ export const helloReplySchema = z.object({
   projectName: z.string().optional(),
   extraMasks: z.array(z.string()),
   devOrigins: z.array(z.string()),
+  hold: z.enum(HOLD_KEYS),
+  keepPicking: z.boolean(),
   notes: z.array(noteSchema),
   typing: typingSchema.optional(),
 });
@@ -156,6 +161,8 @@ export type PageBox = Extract<ContentMessage, { type: 'overlay/box' }>['box'];
 export const tabStateSchema = z.object({
   url: z.string().max(4000),
   picking: z.boolean(),
+  /** The user closed DOMNote on this tab, so it does not come back by itself. */
+  hidden: z.boolean().optional(),
   box: z
     .object({
       id: z.string().max(60),

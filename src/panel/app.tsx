@@ -5,14 +5,17 @@ import { ResultsView } from './results';
 import { ReviewView } from './review';
 import { ImportButton, SettingsView } from './settings';
 import { choose, data, message, show, view } from './state';
+import { StayOn } from './stay';
 
 function FirstRun() {
   return (
     <>
       <h2>Point, write, hand over</h2>
       <ol>
-        <li>Open your website and click the DOMNote icon.</li>
-        <li>Click a part of the page and write what should change.</li>
+        <li>Open your website and click the DOMNote icon. The page works as usual.</li>
+        <li>
+          Hold Alt+Shift (Option+Shift on a Mac) and click a part to write what should change.
+        </li>
         <li>Make a brief here and paste it into your AI agent.</li>
       </ol>
       <p class="muted">Notes stay in this browser until you copy or save them.</p>
@@ -111,6 +114,7 @@ export function App() {
           </p>
         )}
         {/* Outside the screens: it is needed before the first note, and on any of them. */}
+        <StayOn />
         <PageBoxForm />
         <Screen />
       </main>

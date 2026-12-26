@@ -11,6 +11,7 @@ import {
   tabStateSchema,
 } from '../core/messages';
 import { originOf, routeKey } from '../core/project';
+import { readSettings } from '../core/settings';
 import { openStore, type Store } from '../store/db';
 import { composeShot } from './compose';
 import { CANNOT, createHandlers, type Handlers, type Platform, startProblem } from './handlers';
@@ -104,6 +105,11 @@ async function tell(tabId: number, message: OverlayMessage): Promise<OkReply> {
   return okReplySchema.parse(await platform.send(tabId, message));
 }
 
+const settings = async () => readSettings((await chrome.storage.local.get('settings')).settings);
+
+/** Starts the way the user likes it: with the page working normally, unless they chose not. */
+const startAsChosen = async (tabId: number) => start(tabId, (await settings()).keepPicking);
+
 const alwaysOn = async (): Promise<string[]> => {
   const value = (await chrome.storage.local.get('alwaysOn')).alwaysOn;
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
@@ -190,12 +196,23 @@ export function startBackground(): void {
     // This must run before anything is awaited: it needs the click.
     void chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
     const tabId = tab.id;
-    void start(tabId, true).then(async (reply) => {
+    void startAsChosen(tabId).then(async (reply) => {
       await chrome.storage.session.set({
         [`problem:${tabId}`]: reply.ok ? '' : (reply.error ?? ''),
       });
     });
   });
+
+  /**
+   * Sites to start on by themselves: those set to "Always on", and those with notes that
+   * Chrome already lets DOMNote read. Holding the keys then works on every page of them.
+   */
+  async function wanted(origin: string): Promise<boolean> {
+    if ((await alwaysOn()).includes(origin)) return true;
+    const { store } = await open();
+    if (!(await store.findProjectByOrigin(origin))) return false;
+    return chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
+  }
 
   async function panel(message: PanelMessage): Promise<OkReply> {
     const { store } = await open();
@@ -219,7 +236,7 @@ export function startBackground(): void {
       case 'site/always-on': {
         const rest = (await alwaysOn()).filter((o) => o !== message.origin);
         await chrome.storage.local.set({ alwaysOn: message.on ? [...rest, message.origin] : rest });
-        return message.on ? start(message.tabId, false) : { ok: true };
+        return message.on ? startAsChosen(message.tabId) : { ok: true };
       }
     }
   }
@@ -271,16 +288,19 @@ export function startBackground(): void {
       const state = await platform.getTab(tabId);
       // The sample page starts its own overlay.
       if (isOwnPage(state?.url)) return;
-      // The address is only there for sites DOMNote may read.
       const url = (await chrome.tabs.get(tabId)).url;
+      // The address is only there for sites DOMNote may read.
+      const origin = url ? originOf(url) : '';
       if (state) {
         // Going to another site ends it there: picking must not start on a stranger.
-        const same = !url || originOf(url) === originOf(state.url);
+        const same = !url || origin === originOf(state.url);
+        // Closed by the user: it stays closed on this site.
+        if (same && state.hidden) return;
         const reply = same ? await start(tabId, state.picking) : { ok: false };
         if (!reply.ok) await platform.setTab(tabId, null);
         if (same) return;
       }
-      if (url && (await alwaysOn()).includes(originOf(url))) await start(tabId, false);
+      if (url && /^https?:/.test(url) && (await wanted(origin))) await startAsChosen(tabId);
     })().catch(() => undefined);
   });
 

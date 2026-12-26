@@ -116,6 +116,30 @@ export const pageSchema = z.object({
   framework: z.enum(['next', 'react', 'other']).optional(),
 });
 
+export const STYLE_PROPERTIES = [
+  'font-size',
+  'color',
+  'background-color',
+  'padding',
+  'margin',
+  'width',
+  'height',
+] as const;
+
+// Only forms a browser itself writes, so that nothing from a page can pass as an instruction.
+const LENGTH = String.raw`-?\d{1,5}(\.\d{1,6})?px`;
+const CSS_VALUE = new RegExp(
+  `^(#[0-9a-f]{6}|rgba?\\([\\d., ]{1,40}\\)|${LENGTH}( ${LENGTH}){0,3}|auto|normal)$`,
+  'i',
+);
+
+/** A value the user tried on the page: what it was and what they set. */
+export const styleChangeSchema = z.object({
+  property: z.enum(STYLE_PROPERTIES),
+  from: str(80).regex(CSS_VALUE),
+  to: str(40).regex(CSS_VALUE),
+});
+
 export const textEditSchema = z.object({ from: str(LIMITS.remark), to: str(LIMITS.remark) });
 
 const noteContent = {
@@ -123,6 +147,7 @@ const noteContent = {
   target: targetSchema,
   remark: str(LIMITS.remark),
   textEdit: textEditSchema.optional(),
+  tried: z.array(styleChangeSchema).max(STYLE_PROPERTIES.length).optional(),
   appliesTo: appliesToSchema,
   screen: screenSchema,
   page: pageSchema,
@@ -131,17 +156,24 @@ const noteContent = {
   errors: z.array(str(LIMITS.short)).max(LIMITS.errors),
 };
 
-type Content = { target: string; places: unknown[]; remark: string; textEdit?: unknown };
+type Content = {
+  target: string;
+  places: unknown[];
+  remark: string;
+  textEdit?: unknown;
+  tried?: unknown[] | undefined;
+};
 
 const hasPlaces = (n: Content) =>
   n.target === 'page' || n.target === 'site' ? n.places.length === 0 : n.places.length >= 1;
-const saysSomething = (n: Content) => n.remark.trim() !== '' || n.textEdit !== undefined;
+const saysSomething = (n: Content) =>
+  n.remark.trim() !== '' || n.textEdit !== undefined || !!n.tried?.length;
 
 /** What the page sends. It has no number: only the database hands numbers out. */
 export const noteDraftSchema = z
   .object(noteContent)
   .refine(hasPlaces, 'places do not fit the target')
-  .refine(saysSomething, 'a note needs a remark or a text edit');
+  .refine(saysSomething, 'a note needs a remark or a change');
 
 export const noteSchema = z.object({
   id: str(60),
@@ -186,6 +218,8 @@ export const briefSchema = z.object({
 export type Rect = z.infer<typeof rectSchema>;
 export type Loc = z.infer<typeof locSchema>;
 export type Clue = z.infer<typeof clueSchema>;
+export type StyleChange = z.infer<typeof styleChangeSchema>;
+export type StyleProperty = StyleChange['property'];
 export type Source = z.infer<typeof sourceSchema>;
 export type Place = z.infer<typeof placeSchema>;
 export type Kind = z.infer<typeof kindSchema>;

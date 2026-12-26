@@ -168,6 +168,13 @@ test('Go to page opens the page, shows the pin and takes a new picture', async (
   const opened = ext.context.waitForEvent('page');
   await ext.panel.getByRole('button', { name: 'Go to page' }).click();
   const fresh = await opened;
+  await ext.panel.waitForTimeout(3000);
+  // What Chrome itself says, should the tab not be where it is expected.
+  const tabs = await ext.panel.evaluate(async () =>
+    (await chrome.tabs.query({})).map((t) => `${t.url ?? '?'} ${t.status}`),
+  );
+  console.log(JSON.stringify({ tabs, pages: ext.context.pages().map((p) => p.url()) }));
+  console.log(await ext.panel.locator('main').innerText());
   await expect(fresh).toHaveURL(`${HTML}/index.html`);
   await expect(fresh.getByRole('button', { name: 'Note N1, Open' })).toBeVisible();
   await ext.context.close();
@@ -178,7 +185,7 @@ test('the sample page can be noted', async () => {
   const page = await ext.context.newPage();
   await page.goto(`chrome-extension://${ext.id}/sample.html`);
   await expect(page.getByRole('toolbar', { name: 'DOMNote' })).toBeVisible();
-  await page.getByRole('heading', { name: 'Pro' }).click();
+  await page.getByRole('heading', { name: 'Pro' }).click({ modifiers: ['Alt', 'Shift'] });
   await ext.write(page, 'Practice note.');
   await expect.poll(async () => (await ext.notes())[0]?.remark).toBe('Practice note.');
   await expect(page.getByRole('button', { name: 'Note N1, Open' })).toBeVisible();

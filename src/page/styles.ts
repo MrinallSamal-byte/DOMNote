@@ -50,6 +50,8 @@ button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0
 }
 @media (max-width: 559px) { .toolbar .hint { display: none; } }
 .toolbar .hint { color: var(--muted); font-size: 12px; padding: 0 6px; }
+.toolbar .keys { font-size: 13px; padding: 0 8px; }
+.box.adding { top: 8px; right: 8px; width: 260px; }
 .box { position: fixed; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 12px; }
 .box header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .box header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -59,6 +61,15 @@ textarea {
   width: 100%; min-height: 80px; resize: vertical; padding: 8px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
 }
+.try { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin: 0 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.try label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; min-width: 0; }
+.try .wide { grid-column: 1 / -1; }
+.try input { min-height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.try input[type="number"] { width: 64px; padding: 2px 4px; }
+.try input[type="text"] { flex: 1; min-width: 0; padding: 2px 6px; }
+.try input[type="color"] { width: 44px; padding: 1px; }
+.try .row, .try p { margin: 0; }
+button:disabled { opacity: 0.55; cursor: default; }
 .change { margin: 0 0 8px; padding: 8px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }
 .errors { margin: 8px 0 0; padding: 0; list-style: none; }
 .errors li { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }

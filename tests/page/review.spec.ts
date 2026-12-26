@@ -130,7 +130,7 @@ test('a page opened from a file does not put its folders into the note', async (
 test('hovering on a development site names the component', async ({ fake, page }) => {
   await fake.open(`${VITE}/`);
   await page.getByRole('button', { name: 'Buy Pro' }).hover();
-  await expect(page.locator('domnote-overlay .tag')).toHaveText('"Buy Pro" button · BuyButton');
+  await expect(page.locator('domnote-overlay .tag')).toContainText('"Buy Pro" button · BuyButton');
 });
 
 test.describe('side panel', () => {

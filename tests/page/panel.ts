@@ -35,7 +35,10 @@ const STUB = `
       local: { get: async () => ({}), set: async () => {} },
       onChanged: { addListener: (listen) => changes.push(listen), removeListener() {} },
     },
-    permissions: { request: async () => true },
+    permissions: {
+      request: async (what) => { window.__sent.push({ asked: what.origins }); return true; },
+      contains: async () => window.__allowed !== false,
+    },
   };
 `;
 

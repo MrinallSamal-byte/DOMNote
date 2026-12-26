@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { inline, label } from '../core/brief';
+import { inline, label, STYLE_NAMES } from '../core/brief';
 import type { Note } from '../core/schema';
 import { STATUS_LABELS } from '../core/status';
 import { getStore, show } from './state';
@@ -18,8 +18,15 @@ export function aboutOf(note: Note): string {
   return place?.label ?? 'Element';
 }
 
-export const remarkOf = (note: Note): string =>
-  note.remark.trim() || (note.textEdit ? `“${note.textEdit.from}” → “${note.textEdit.to}”` : '');
+/** The changes a note carries besides its words. */
+export const changesOf = (note: Note): string[] => [
+  ...(note.textEdit ? [`“${note.textEdit.from}” → “${note.textEdit.to}”`] : []),
+  ...(note.tried ?? []).map(
+    (change) => `${STYLE_NAMES[change.property]} ${change.from} → ${change.to}`,
+  ),
+];
+
+export const remarkOf = (note: Note): string => note.remark.trim() || changesOf(note).join(', ');
 
 export function Badge({ note }: { note: Pick<Note, 'status'> }) {
   return <span class={`badge ${note.status}`}>{STATUS_LABELS[note.status]}</span>;

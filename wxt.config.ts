@@ -26,6 +26,7 @@ export default defineConfig({
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: { default_title: 'DOMNote' },
     // The same as clicking the icon, for the keyboard.
-    commands: { _execute_action: { suggested_key: { default: 'Alt+Shift+D' } } },
+    // Not with Shift: that would fire while the keys for picking are held.
+    commands: { _execute_action: { suggested_key: { default: 'Alt+N' } } },
   },
 });
