@@ -7,11 +7,13 @@ import {
   okReplySchema,
   type PanelMessage,
   panelMessageSchema,
+  type TabState,
+  tabStateSchema,
 } from '../core/messages';
 import { originOf, routeKey } from '../core/project';
 import { openStore, type Store } from '../store/db';
 import { composeShot } from './compose';
-import { createHandlers, type Handlers, type Platform, type TabState } from './handlers';
+import { createHandlers, type Handlers, type Platform } from './handlers';
 
 export const CHANNEL = 'domnote';
 const tabKey = (tabId: number) => `tab:${tabId}`;
@@ -44,16 +46,22 @@ const platform: Platform = {
       ? chrome.storage.session.set({ [tabKey(tabId)]: state })
       : chrome.storage.session.remove(tabKey(tabId)),
   getTab: async (tabId) =>
-    (await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)] as TabState | undefined,
+    readState((await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)]),
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
 };
 
+function readState(value: unknown): TabState | undefined {
+  const parsed = tabStateSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
 async function tabStates(): Promise<[number, TabState][]> {
   const all = await chrome.storage.session.get(null);
-  return Object.entries(all).flatMap(([key, value]) =>
-    key.startsWith('tab:') ? [[Number(key.slice(4)), value as TabState] as [number, TabState]] : [],
-  );
+  return Object.entries(all).flatMap(([key, value]) => {
+    const state = key.startsWith('tab:') ? readState(value) : undefined;
+    return state ? [[Number(key.slice(4)), state] as [number, TabState]] : [];
+  });
 }
 
 /** Puts the page script and the overlay into a tab and starts it. */
@@ -257,14 +265,17 @@ export function startBackground(): void {
       const state = await platform.getTab(tabId);
       // The sample page starts its own overlay.
       if (isOwnPage(state?.url)) return;
-      if (state) {
-        const reply = await start(tabId, state.picking);
-        if (!reply.ok) await platform.setTab(tabId, null);
-        return;
-      }
+      // The address is only there for sites DOMNote may read.
       const url = (await chrome.tabs.get(tabId)).url;
+      if (state) {
+        // Going to another site ends it there: picking must not start on a stranger.
+        const same = !url || originOf(url) === originOf(state.url);
+        const reply = same ? await start(tabId, state.picking) : { ok: false };
+        if (!reply.ok) await platform.setTab(tabId, null);
+        if (same) return;
+      }
       if (url && (await alwaysOn()).includes(originOf(url))) await start(tabId, false);
-    })();
+    })().catch(() => undefined);
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {

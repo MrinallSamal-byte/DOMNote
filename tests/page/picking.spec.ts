@@ -217,7 +217,7 @@ test('a Fix note takes the recent errors along', async ({ fake, page }) => {
   await fake.write('The total is wrong.');
   const note = await fake.note(1);
   expect(note.kind).toBe('fix');
-  expect(note.errors).toHaveLength(1);
+  expect(note.errors).toEqual(['Total failed for [hidden]']);
 });
 
 test('pins show the number and survive a reload', async ({ fake, page }) => {
@@ -261,15 +261,11 @@ test('pins follow a route change inside a single-page app', async ({ fake, page 
   await fake.write('On the home page.');
   const pin = page.getByRole('button', { name: 'Note N1, Open' });
   await expect(pin).toBeVisible();
+  // Alt lets the link work while picking.
   await page.getByRole('link', { name: 'About us' }).click({ modifiers: ['Alt'] });
-  // Alt-click on a link downloads it in Chrome, so move with the keyboard instead if needed.
-  if (!page.url().endsWith('/about')) {
-    await page.getByRole('button', { name: 'Done' }).click();
-    await page.getByRole('link', { name: 'About us' }).click();
-  }
   await expect(page).toHaveURL(`${NEXT}/about`);
   await expect(pin).toBeHidden();
-  await page.getByRole('link', { name: 'Back home' }).click();
+  await page.getByRole('link', { name: 'Back home' }).click({ modifiers: ['Alt'] });
   await expect(pin).toBeVisible();
 });
 
@@ -309,4 +305,36 @@ test('notes from localhost show on the live address of the same project', async 
   });
   await fake.open('http://live.example/index.html');
   await expect(page.getByRole('button', { name: 'Note N1, Open' })).toBeVisible();
+});
+
+test("the page's own scripts keep working while picking", async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.evaluate(() => document.getElementById('open-dialog')?.click());
+  await expect(page.locator('#offer')).toBeVisible();
+  await expect(fake.box).toBeHidden();
+});
+
+test('a frame of another site is noted as a whole, and says so', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'ad';
+    frame.title = 'Advert';
+    frame.src = 'http://127.0.0.1:4100/frame.html';
+    frame.width = '300';
+    frame.height = '120';
+    document.querySelector('main')?.prepend(frame);
+  });
+  await page.getByRole('button', { name: 'Note this frame' }).click();
+  await expect(fake.box).toContainText('belongs to another site');
+  await fake.write('Too big.');
+  expect((await fake.note(1)).places[0]?.tag).toBe('iframe');
+});
+
+test('a refresh does not bring back a DOMNote that was closed', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Hide DOMNote on this page' }).click();
+  await fake.send({ type: 'overlay/refresh' });
+  await expect(page.locator('domnote-overlay')).toHaveCount(0);
 });

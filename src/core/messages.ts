@@ -142,3 +142,18 @@ export const okReplySchema = z.object({ ok: z.boolean(), error: z.string().optio
 export type OkReply = z.infer<typeof okReplySchema>;
 
 export type PageBox = Extract<ContentMessage, { type: 'overlay/box' }>['box'];
+
+/** What the background remembers about a tab, for the browser session. */
+export const tabStateSchema = z.object({
+  url: z.string().max(4000),
+  picking: z.boolean(),
+  box: z
+    .object({
+      title: z.string().max(300),
+      similar: z.number().int().min(1),
+      kind: kindSchema,
+      remark: z.string().max(4000),
+    })
+    .nullish(),
+});
+export type TabState = z.infer<typeof tabStateSchema>;

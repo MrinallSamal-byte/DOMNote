@@ -44,7 +44,13 @@ export function BriefView() {
         error: error instanceof Error ? error.message : 'No brief.',
       };
     }
-  }, [project, chosen.map((n) => `${n.id}${n.updatedAt}`).join(), leftOut, sequence]);
+  }, [
+    project?.name,
+    project?.key,
+    chosen.map((n) => `${n.id}${n.updatedAt}`).join(),
+    leftOut,
+    sequence,
+  ]);
 
   if (!project) return <Back />;
   const overlaps = findOverlaps(chosen);

@@ -1,7 +1,7 @@
 // Turns mouse and keys into picks. While picking, the page does not get the clicks.
 // Only events made by a person count: a page cannot click for the user.
 
-import { allRoots, deepTarget, HOST_TAG, isElement } from './dom';
+import { allRoots, deepTarget, frameDocument, HOST_TAG, isElement } from './dom';
 
 export type PickMode = 'element' | 'text' | 'area' | 'idle';
 
@@ -74,15 +74,25 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
 
     const block = (event: Event) => {
       const mode = handlers.mode();
-      if (mode === 'idle' || isOwnEvent(event)) return;
+      // Events made by scripts pass by untouched: the page's own code must keep working,
+      // and they can never pick anything.
+      if (mode === 'idle' || !event.isTrusted || isOwnEvent(event)) return;
       const mouse = event as MouseEvent;
       // Holding Alt lets the page work, to open a menu for example.
-      if (mouse.altKey) return;
+      if (mouse.altKey) {
+        // Chrome would download a link clicked with Alt. Follow it instead.
+        const link = event.type === 'click' ? deepTarget(event)?.closest('a[href]') : null;
+        if (link) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          view.setTimeout(() => (link as HTMLElement).click());
+        }
+        return;
+      }
       event.stopImmediatePropagation();
       // In text mode the browser must still be able to select words.
       const selecting = mode === 'text' && /down|up|touch/.test(event.type);
       if (!selecting) event.preventDefault();
-      if (!event.isTrusted) return;
 
       const target = deepTarget(event);
       if (mode === 'area') {
@@ -182,10 +192,21 @@ export function startPicker(handlers: PickerHandlers): { stop: () => void; resca
 
   function rescan() {
     listen(window);
-    for (const root of allRoots()) {
-      const view = 'defaultView' in root ? root.defaultView : null;
-      if (view) listen(view);
+    listenToFrames(document);
+  }
+
+  function listenToFrames(within: Document) {
+    for (const frame of within.querySelectorAll('iframe, frame')) {
+      const inner = frameDocument(frame);
+      if (!inner?.defaultView) continue;
+      listen(inner.defaultView);
+      listenToFrames(inner);
     }
+  }
+  // Frames inside shadow roots are looked for once.
+  for (const root of allRoots()) {
+    const view = 'defaultView' in root ? root.defaultView : null;
+    if (view) listen(view);
   }
   rescan();
 

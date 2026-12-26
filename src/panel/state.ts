@@ -1,7 +1,13 @@
 // What the side panel knows, and how it keeps itself up to date.
 
 import { signal } from '@preact/signals';
-import { type OkReply, okReplySchema, type PageBox, type PanelMessage } from '../core/messages';
+import {
+  type OkReply,
+  okReplySchema,
+  type PageBox,
+  type PanelMessage,
+  tabStateSchema,
+} from '../core/messages';
 import { originOf } from '../core/project';
 import type { Brief, Note, Project } from '../core/schema';
 import { openStore, type Store } from '../store/db';
@@ -78,9 +84,8 @@ async function activeTab(): Promise<Tab | undefined> {
   if (tab?.id === undefined) return undefined;
   const keys = [`tab:${tab.id}`, `problem:${tab.id}`];
   const stored = await chrome.storage.session.get(keys);
-  const state = stored[`tab:${tab.id}`] as
-    | { url?: string; picking?: boolean; box?: PageBox }
-    | undefined;
+  const parsed = tabStateSchema.safeParse(stored[`tab:${tab.id}`]);
+  const state = parsed.success ? parsed.data : undefined;
   const problem = stored[`problem:${tab.id}`];
   return {
     id: tab.id,

@@ -91,12 +91,17 @@ export function NotesView() {
   const toSend = notes.filter(isForNextBrief).length;
   const origins = project?.origins ?? [];
   const local = origins.some((o) =>
-    /^(https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[^/]+\.localhost)|file:)/.test(o),
+    /^(https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[^/]+\.localhost)|file:|chrome-extension:)/.test(
+      o,
+    ),
   );
 
   return (
     <>
       <PageBoxForm />
+      {origins.every((o) => o.startsWith('chrome-extension:')) && origins.length > 0 && (
+        <p class="muted">This is the practice project. Delete it in Settings when you are done.</p>
+      )}
       {project && !local && project.devOrigins.length === 0 && (
         <p class="muted">DOMNote can't change this site. The brief is for whoever has its code.</p>
       )}

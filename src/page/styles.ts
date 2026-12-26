@@ -28,6 +28,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible {
 }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.cover { position: fixed; pointer-events: auto; background: transparent; border: 1px dashed var(--accent); border-radius: 3px; padding: 0; }
+.cover:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .outline { position: fixed; border: 2px solid var(--accent); border-radius: 3px; pointer-events: none; }
 .outline.selected { border-style: dashed; }
 .outline.area { border-style: dashed; background: color-mix(in srgb, var(--accent) 12%, transparent); }

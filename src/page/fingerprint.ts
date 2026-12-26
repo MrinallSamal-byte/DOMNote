@@ -422,7 +422,7 @@ export function cluesFor(el: Element, mask: string): Clue[] {
   }
   add('heading above it', headingAbove(el, mask), false);
   const view = doc.defaultView ?? window;
-  add('page path', view.location.pathname, false);
+  add('page path', cleanHref(view.location.pathname), false);
   return clues.slice(0, 24);
 }
 

@@ -17,7 +17,15 @@ import { isDevAddress, originOf, routeKey } from '../core/project';
 import type { Note, NoteDraft, Place, Rect, Source } from '../core/schema';
 import { LIMITS } from '../core/schema';
 import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
-import { allRoots, HOST_TAG, parentOf, queryDeep, viewportRect } from './dom';
+import {
+  allRoots,
+  frameDocument,
+  HOST_TAG,
+  parentOf,
+  queryDeep,
+  shadowOf,
+  viewportRect,
+} from './dom';
 import { fingerprint, labelOf, visibleText } from './fingerprint';
 import { isMasked, maskRects, maskSelector } from './mask';
 import { type Draft, NoteBox } from './notebox';
@@ -58,6 +66,8 @@ type View = {
   openPin: number | null;
   toast: string | null;
   flash: Outline | null;
+  /** Over frames of other sites, so that they can be picked at all. */
+  covers: { element: Element; x: number; y: number; width: number; height: number }[];
   repin: string | null;
   frozen: boolean;
   stale: boolean;
@@ -76,6 +86,7 @@ const START: View = {
   openPin: null,
   toast: null,
   flash: null,
+  covers: [],
   repin: null,
   frozen: false,
   stale: false,
@@ -217,7 +228,10 @@ export function createOverlay() {
       picker?.rescan();
       checkRoute();
       scheduleAttach();
+      scheduleRedraw();
     });
+    // A frame that finishes loading changes nothing in the document, yet may need a cover.
+    document.addEventListener('load', scheduleRedraw, true);
     observer.observe(document.documentElement, {
       subtree: true,
       childList: true,
@@ -241,6 +255,7 @@ export function createOverlay() {
   function unmount(tell: boolean) {
     picker?.stop();
     observer?.disconnect();
+    document.removeEventListener('load', scheduleRedraw, true);
     for (const timer of timers) clearInterval(timer);
     clearTimeout(attachTimer);
     window.removeEventListener('popstate', checkRoute);
@@ -373,7 +388,31 @@ export function createOverlay() {
         y: outline.y > 24 ? outline.y - 22 : outline.y + outline.height + 4,
       };
     }
-    set({ outlines, tag, pins: pins() });
+    set({ outlines, tag, pins: pins(), covers: covers() });
+  }
+
+  function covers(): View['covers'] {
+    if (view.value.mode !== 'element') return [];
+    return [...document.querySelectorAll('iframe, frame')]
+      .filter((frame) => !frameDocument(frame))
+      .flatMap((element) => {
+        const r = element.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) return [];
+        return [{ element, x: r.x, y: r.y, width: r.width, height: r.height }];
+      });
+  }
+
+  /** Says so when only the outside of something can be noted. */
+  function outerOnly(element: Element): string | undefined {
+    if (element.localName === 'canvas')
+      return 'A canvas has no parts to pick, so this notes all of it.';
+    if (element.matches('iframe, frame') && !frameDocument(element)) {
+      return 'This frame belongs to another site, so only the frame itself is noted.';
+    }
+    if (!element.shadowRoot && shadowOf(element)) {
+      return 'What is inside this is closed off, so this notes the outside.';
+    }
+    return undefined;
   }
 
   function scheduleRedraw() {
@@ -473,15 +512,17 @@ export function createOverlay() {
       }
     }
     hover = null;
-    openBox({ target: 'element', elements: [element] });
+    const message = outerOnly(element);
+    openBox({ target: 'element', elements: [element], ...(message ? { message } : {}) });
   }
 
   function onDoublePick(element: Element) {
     const { box } = view.value;
     if (box && (boxIsBusy(box) || box.target !== 'element')) return;
     if (isMasked(element, mask())) return;
-    const from = editableText(element);
-    if (from === null) return;
+    const found = editableText(element);
+    if (found === null) return;
+    const from = cleanText(found, 2000);
     set({
       box: null,
       editor: { element, from, value: from, style: editorStyle(element) },
@@ -725,7 +766,12 @@ export function createOverlay() {
     if (!box) return;
     const draft = { ...box.draft, ...patch };
     if (patch.kind === 'fix' && box.draft.kind !== 'fix') {
-      draft.errors = isDev() ? readErrors(channel).slice(-LIMITS.errors) : [];
+      draft.errors = isDev()
+        ? readErrors(channel)
+            .slice(-LIMITS.errors)
+            .map((line) => cleanText(line, LIMITS.short))
+            .filter(Boolean)
+        : [];
     }
     const { message: _gone, ...rest } = box;
     set({ box: { ...rest, draft, armed: false } });
@@ -1048,6 +1094,7 @@ export function createOverlay() {
       return measure(message.noteId, message.type === 'shot/after');
     }
     const fresh = !host;
+    if (fresh && message.type === 'overlay/refresh') return { ok: false };
     mount();
     switch (message.type) {
       case 'overlay/start':
@@ -1173,6 +1220,16 @@ export function createOverlay() {
             {state.tag.text}
           </div>
         )}
+        {state.covers.map((c, i) => (
+          <button
+            key={`cover-${i}`}
+            type="button"
+            class="cover"
+            aria-label="Note this frame"
+            style={px({ left: c.x, top: c.y, width: c.width, height: c.height })}
+            onClick={(e) => e.isTrusted && onPick(c.element, false)}
+          />
+        ))}
         {state.flash && (
           <div
             class="flash"

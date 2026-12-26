@@ -255,7 +255,7 @@ stateDiagram-v2
 - **Note box:** kind (Change, Fix, Ask), the remark, and Save. Two rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
 - **Pins:** the note number, coloured and shaped by status, so colour is never the only signal.
 - **Without a mouse:** `Alt+Shift+D` does what the icon does. Arrow keys move the highlight (up to the parent, down to a child, left and right to neighbours) and `Enter` picks.
-- While picking, page clicks are blocked. **Done**, or holding `Alt`, lets the page work normally, to open menus for example.
+- While picking, the user's clicks are blocked. Events made by the page's own scripts pass untouched. **Done**, or holding `Alt`, lets the page work normally, to open menus for example. An `Alt` click on a link follows it rather than downloading it.
 
 ### Side panel
 
@@ -398,7 +398,7 @@ DOMNote itself makes no network request except the same-origin source lookups on
 | `<dialog>` and top-layer elements | Show the overlay as `popover="manual"`, and re-show it when a dialog opens, so that it stays on top. |
 | Focus traps in modal libraries | Stop `focusin` and `keydown` at the shadow host. If the box still loses focus twice, offer "Type in the side panel instead". |
 | Same-origin frames | Pick inside them, adding frame offsets. Record the frame path. |
-| Cross-origin frames, closed shadow roots, canvas | Note the outer element, and say so. |
+| Cross-origin frames, closed shadow roots, canvas | Note the outer element, and say so. A frame of another site keeps its clicks to itself, so while picking a clear cover lies over it. |
 | Element bigger than the window | Capture the visible part. |
 | Page zoom and high-density screens | Work out the crop from the picture's real width divided by the window width. |
 | Element removed while typing | Save with the data already taken. |

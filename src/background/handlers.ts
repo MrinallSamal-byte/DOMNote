@@ -9,7 +9,7 @@ import {
   measureReplySchema,
   type OkReply,
   type OverlayMessage,
-  type PageBox,
+  type TabState,
   typingSchema,
 } from '../core/messages';
 import { originOf, routeKey } from '../core/project';
@@ -39,7 +39,7 @@ export type Platform = {
   now: () => number;
 };
 
-export type TabState = { url: string; picking: boolean; box?: PageBox };
+export type { TabState };
 
 /** Chrome allows two captures a second. */
 const CAPTURE_GAP = 550;

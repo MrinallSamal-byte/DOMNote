@@ -201,17 +201,18 @@ export function NoteView({ id }: { id: string }) {
             Go to page
           </button>
         )}
-        {note.places.length > 0 && data.value.tab && (
-          <button
-            type="button"
-            onClick={() =>
-              data.value.tab &&
-              void act({ type: 'page/repin', tabId: data.value.tab.id, noteId: note.id })
-            }
-          >
-            Pin again
-          </button>
-        )}
+        {note.places.length > 0 &&
+          data.value.project?.origins.includes(data.value.tab?.origin ?? '') && (
+            <button
+              type="button"
+              onClick={() =>
+                data.value.tab &&
+                void act({ type: 'page/repin', tabId: data.value.tab.id, noteId: note.id })
+              }
+            >
+              Pin again
+            </button>
+          )}
         {confirmDelete ? (
           <>
             <button type="button" class="danger" onClick={() => void remove()}>
