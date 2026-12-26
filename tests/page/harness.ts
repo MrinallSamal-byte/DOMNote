@@ -147,10 +147,11 @@ export class Fake {
 
   /** Injects the page script and the overlay, as the icon click does. */
   async inject(): Promise<void> {
-    for (const frame of this.page.frames()) {
-      await frame.addScriptTag({ content: readFileSync(`${OUT}/page-probe.js`, 'utf8') });
-    }
-    await this.page.addScriptTag({ content: readFileSync(`${OUT}/overlay.js`, 'utf8') });
+    // Evaluated, not added as script tags: tags in a frame hand back handles that Playwright
+    // sometimes loses track of.
+    const probe = readFileSync(`${OUT}/page-probe.js`, 'utf8');
+    for (const frame of this.page.frames()) await frame.evaluate(`${probe};undefined`);
+    await this.page.evaluate(`${readFileSync(`${OUT}/overlay.js`, 'utf8')};undefined`);
   }
 
   async open(url: string, picking = true): Promise<void> {

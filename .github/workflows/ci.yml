@@ -27,6 +27,8 @@ jobs:
       - name: Page tests
         run: npm run test:page
       - name: Extension tests
+        # Run them even when a page test failed, so that one run reports both.
+        if: ${{ !cancelled() }}
         run: npm run test:ext
       - uses: actions/upload-artifact@v7
         if: failure()
