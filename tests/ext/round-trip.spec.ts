@@ -142,9 +142,14 @@ test('the release build: sample page to copied brief, with no errors', async () 
   await ext.panel.getByRole('button', { name: 'Try it on a sample page' }).click();
   const sample = await opened;
   watch(sample);
-  await expect(sample.getByRole('toolbar', { name: 'DOMNote' })).toBeVisible();
+  // The release build closes its part of the page, so a test cannot look inside it: it is
+  // driven by mouse and keys, as a person would.
+  await expect(sample.locator('domnote-overlay')).toBeAttached();
+  await sample.waitForTimeout(1500);
   await sample.getByRole('heading', { name: 'Pro' }).click();
-  await ext.write(sample, 'Practice note.');
+  await sample.waitForTimeout(300);
+  await sample.keyboard.type('Practice note.');
+  await sample.keyboard.press('Control+Enter');
   // A picture, or the reason there is none: the note is kept either way.
   const note = await ext.picture(1);
   expect(note.remark).toBe('Practice note.');
