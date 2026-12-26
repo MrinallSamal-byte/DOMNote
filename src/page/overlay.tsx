@@ -1354,6 +1354,12 @@ export function createOverlay() {
   }
 
   function repick(noteId: string) {
+    const { box } = view.value;
+    // A note half written is worth more than the pin.
+    if (box && boxIsBusy(box)) {
+      set({ openPin: null, box: { ...box, message: 'Save or cancel this note first.' } });
+      return;
+    }
     set({ repin: noteId, openPin: null, box: null });
     setMode('element');
   }
