@@ -144,6 +144,9 @@ Asked for by the user once they had tried it, on 26 December 2026:
 - **Accuracy.** A picture could be outlined beside the picked part: it was taken when the note was saved, and a slideshow had moved on. Now read at the pick, and dropped when in doubt.
 - **Hold to pick.** The page works as usual until `Alt+Shift` is held.
 - **Try changes on the page**, recorded as exact values. This was on the "Later" list.
+- **Real layouts:** pages that route without loading, menus that shut on blur, slideshows, scaled frames, phone widths.
+
+Seen passing in GitHub Actions after these (version 0.2.0): 147 unit tests, 121 page tests and 13 extension tests. Not tried: the user's own site, other browsers than Chromium, a Mac or Windows computer, the Chrome permission prompts, and pages whose motion is drawn on a canvas.
 
 ## Progress
 
