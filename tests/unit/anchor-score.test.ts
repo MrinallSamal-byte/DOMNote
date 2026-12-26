@@ -5,7 +5,10 @@ import {
   type StoredAnchor,
   score,
   similarity,
+  storedAnchor,
 } from '../../src/core/anchor-score';
+import { emptySource } from '../../src/core/schema';
+import { place } from './helpers';
 
 const stored: StoredAnchor = {
   text: 'Buy',
@@ -102,5 +105,14 @@ describe('deciding', () => {
     });
     expect(decide(stored, [other]).state).toBe('lost');
     expect(decide(stored, []).state).toBe('lost');
+  });
+});
+
+describe('what is remembered of an element', () => {
+  it.each([true, false])('whether its text stood once on the page: %s', (unique) => {
+    // The clue as src/page/fingerprint.ts writes it.
+    const clues = [{ kind: 'visible text', value: 'Buy Pro', unique }];
+    const note = place({ source: { ...emptySource(), clues } });
+    expect(storedAnchor(note, []).textWasUnique).toBe(unique);
   });
 });
