@@ -1,0 +1,9 @@
+body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; color: #111; background: #fff; }
+nav a { margin-right: 16px; }
+.cards { display: flex; gap: 16px; margin-top: 24px; }
+.card { border: 1px solid #ccc; border-radius: 8px; padding: 16px; width: 220px; }
+.price { font-size: 24px; }
+button { padding: 6px 14px; }
+.hero { max-width: 640px; }
+.field { display: block; margin: 8px 0; }
+.field input { display: block; width: 260px; padding: 6px; }

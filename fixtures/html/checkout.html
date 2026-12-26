@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixture Shop | Checkout</title>
+<link rel="stylesheet" href="shop.css">
+</head>
+<body>
+<nav><a href="index.html">Home</a><a href="products.html">Products</a><a href="cart.html">Cart</a><a href="checkout.html">Checkout</a></nav>
+<main><h1>Checkout</h1>
+<form id="pay-form" autocomplete="on">
+<label class="field">Email <input type="email" name="email" value="someone@fixture.example"></label>
+<label class="field">Password <input type="password" name="password" value="hunter2-secret-pass"></label>
+<label class="field">Card number <input name="cardnumber" autocomplete="cc-number" value="4242 4242 4242 4242"></label>
+<label class="field">Security code <input name="cvc" autocomplete="cc-csc" value="987"></label>
+<label class="field">One-time code <input name="otp" autocomplete="one-time-code" value="246810"></label>
+<label class="field">Gift message <textarea name="gift">Happy birthday, keep this private</textarea></label>
+<p data-domnote-mask>Account balance: 1,234.56 secret-balance</p>
+<button type="submit">Pay now</button>
+</form></main>
+<script>document.getElementById('pay-form').addEventListener('submit', (e) => e.preventDefault());</script>
+</body>
+</html>

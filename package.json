@@ -1,0 +1,56 @@
+{
+  "name": "domnote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Point at anything on your website, write what should change, and hand every note to your AI coding agent in one go.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "fixtures/vite-react",
+    "fixtures/next-app",
+    "fixtures/react18"
+  ],
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "build:test": "cross-env DOMNOTE_TEST=1 wxt build",
+    "zip": "wxt zip",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:page": "npm run build:test && playwright test --project=page",
+    "test:ext": "npm run build:test && npm run build && playwright test --project=ext",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "fixtures": "node scripts/serve-fixtures.mjs",
+    "fixture:html": "node scripts/serve-static.mjs fixtures/html 4100",
+    "fixture:hostile": "node scripts/serve-static.mjs fixtures/hostile 4101",
+    "fixture:vite": "npm run dev -w domnote-fixture-vite",
+    "fixture:next": "cross-env NEXT_TELEMETRY_DISABLED=1 npm run dev -w domnote-fixture-next",
+    "fixture:react18": "npm run dev -w domnote-fixture-react18"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@types/chrome": "0.3.10",
+    "@types/node": "24.19.5",
+    "cross-env": "10.1.0",
+    "fake-indexeddb": "6.2.9",
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
+  },
+  "dependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
+    "@preact/signals": "2.12.0",
+    "fflate": "0.8.4",
+    "idb": "8.0.4",
+    "preact": "11.3.0",
+    "zod": "4.6.7"
+  }
+}
