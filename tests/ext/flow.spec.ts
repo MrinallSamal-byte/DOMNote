@@ -59,7 +59,8 @@ test('5 notes over 3 pages in two browser sessions make one brief and one packag
   await ext.panel.getByRole('button', { name: 'Make brief (5)' }).click();
   await ext.panel.getByRole('button', { name: 'Copy for AI' }).click();
   await expect(ext.panel.getByRole('status')).toContainText('Copied');
-  const clipboard = await ext.panel.evaluate(() => navigator.clipboard.readText());
+  const clipboard = await ext.clipboard();
+  await ext.panel.bringToFront();
   expect(clipboard).toContain('5 notes');
   for (const word of ['one', 'two', 'three', 'four', 'five'])
     expect(clipboard).toContain(`> Note ${word}.`);

@@ -23,9 +23,6 @@ export class Loaded {
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const id = new URL(worker.url()).host;
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: `chrome-extension://${id}`,
-    });
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
     return new Loaded(context, id, panel);
@@ -54,6 +51,20 @@ export class Loaded {
     await box.getByRole('textbox', { name: 'Your note' }).fill(remark);
     await box.getByRole('button', { name: 'Save note' }).click();
     await expect(box).toBeHidden();
+  }
+
+  /**
+   * Reads the clipboard from a local page: Chrome grants that permission to web origins only,
+   * not to extension pages.
+   */
+  async clipboard(): Promise<string> {
+    const origin = 'http://localhost:4100';
+    await this.context.grantPermissions(['clipboard-read'], { origin });
+    const reader = await this.context.newPage();
+    await reader.goto(`${origin}/cart.html`);
+    const text = await reader.evaluate(() => navigator.clipboard.readText());
+    await reader.close();
+    return text;
   }
 
   /** Read straight from the extension's database. */

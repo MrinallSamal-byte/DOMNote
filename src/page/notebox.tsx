@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { AppliesTo, Kind } from '../core/schema';
 import { px } from './px';
 
@@ -53,7 +53,9 @@ const human = (act: () => void) => (event: Event) => {
 export function NoteBox(props: BoxProps) {
   const { draft, similar, change } = props;
   const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
+  // Before the next key can arrive: an ordinary effect runs a frame later, and the first
+  // letters typed would go to the page.
+  useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true });
   }, []);
 

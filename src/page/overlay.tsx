@@ -680,16 +680,19 @@ export function createOverlay() {
       setMode('idle');
       return true;
     }
+    const arrow = /^Arrow(Up|Down|Left|Right)$/.exec(event.key)?.[1]?.toLowerCase();
+    if (box) {
+      // The arrows still change the pick. A letter is part of a note that lost the focus.
+      if (arrow !== 'up' && arrow !== 'down') return false;
+      step(arrow);
+      return true;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
     const focused = document.activeElement;
     if (focused?.matches('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))
       return false;
-    const arrow = /^Arrow(Up|Down|Left|Right)$/.exec(event.key)?.[1]?.toLowerCase();
     if (arrow && mode === 'element') {
-      if (box) {
-        if (arrow !== 'up' && arrow !== 'down') return false;
-        step(arrow);
-      } else walk(arrow as 'up' | 'down' | 'left' | 'right');
+      walk(arrow as 'up' | 'down' | 'left' | 'right');
       return true;
     }
     if (event.key === 'Enter' && mode === 'element' && !box && hover?.isConnected) {
