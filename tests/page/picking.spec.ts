@@ -338,3 +338,32 @@ test('a refresh does not bring back a DOMNote that was closed', async ({ fake, p
   await fake.send({ type: 'overlay/refresh' });
   await expect(page.locator('domnote-overlay')).toHaveCount(0);
 });
+
+test('the side panel can finish the note box that is open on the page', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.locator(`${pro} .buy`).click();
+  await expect.poll(() => fake.tabs.get(1)?.box?.title).toBe('"Buy" button');
+  await fake.send({
+    type: 'overlay/save-box',
+    kind: 'ask',
+    remark: 'Typed in the panel.',
+    appliesTo: 'this',
+  });
+  await expect(fake.box).toBeHidden();
+  const note = await fake.note(1);
+  expect([note.kind, note.remark, note.appliesTo]).toEqual(['ask', 'Typed in the panel.', 'this']);
+});
+
+test('Alt+Shift+F freezes what moves, and releases it', async ({ fake, page }) => {
+  await fake.open(`${HTML}/index.html`);
+  await page.evaluate(() => {
+    document
+      .getElementById('headline')
+      ?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, iterations: 1e9 });
+  });
+  const state = () => page.evaluate(() => document.getAnimations()[0]?.playState);
+  await page.keyboard.press('Alt+Shift+F');
+  await expect.poll(state).toBe('paused');
+  await page.keyboard.press('Alt+Shift+F');
+  await expect.poll(state).toBe('running');
+});

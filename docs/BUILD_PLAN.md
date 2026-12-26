@@ -141,16 +141,18 @@ Use npm. No other runtime dependency without a written reason in the commit mess
 
 Update this table in the commit that finishes a milestone. "Seen passing" names where the tests ran: here or in GitHub Actions.
 
+All milestones were built in one session on 26 December 2026. "Here" is that session's cloud computer, where Playwright's Chromium could not be downloaded (`cdn.playwright.dev` was blocked), so the page tests ran there in the headless Chromium 158 from `@sparticuz/chromium`, and the extension tests ran only in GitHub Actions. The last full run there passed: 137 unit tests, then 67 page tests and 7 extension tests in Playwright's full Chromium. Two more page tests were added after it.
+
 | Milestone | State | Seen passing | Left open |
 |---|---|---|---|
-| 0 Scaffold | not started | | |
-| 1 Core and storage | not started | | |
-| 2 Point and note | not started | | |
-| 3 Screenshots | not started | | |
-| 4 Exact source | not started | | |
-| 5 Attached notes | not started | | |
-| 6 The brief | not started | | |
-| 7 Results and follow-up | not started | | |
-| 8 Live sites, errors, backup | not started | | |
-| 9 Agent trial | not started | | |
-| 10 Ready to use | not started | | |
+| 0 Scaffold | done | here and GitHub Actions | `npm audit` reports 4 high findings, all in `linkedom`, which `wxt` uses at build time only. No fix was available. |
+| 1 Core and storage | done | here and GitHub Actions | |
+| 2 Point and note | done | here and GitHub Actions; the browser restart in Actions only | the real icon click and side panel opening (manual check 1) |
+| 3 Screenshots | done | here and GitHub Actions; a real `captureVisibleTab` in Actions only | pictures after "Go to page" opens a new tab need the icon click there, except on localhost in tests |
+| 4 Exact source | done | here and GitHub Actions (Next.js 16.5.3, Vite 8.4.6, React 18.3.1) | webpack-mode Next.js and other versions not tried |
+| 5 Attached notes | done | here and GitHub Actions: 106 cases, no wrong pin, 93% of surviving elements found | |
+| 6 The brief | done | here and GitHub Actions; the two-session flow in Actions only | |
+| 7 Results and follow-up | done | here and GitHub Actions | |
+| 8 Live sites, errors, backup | done | here and GitHub Actions | "Always on for this site" needs Chrome's permission prompt and has no test; `file://` pages not tried |
+| 9 Agent trial | done, passed | see [TRIAL.md](TRIAL.md) | the changed app was not run |
+| 10 Ready to use | done | here and GitHub Actions | `Alt+Shift+D`, full storage, an extension update while a page is open, and the "type in the side panel" offer after lost focus have no test |
