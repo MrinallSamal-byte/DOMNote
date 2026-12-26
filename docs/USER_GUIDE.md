@@ -20,7 +20,7 @@ You need Chrome 141 or newer (Edge and Brave built on it work too) and Node 22.1
 
 After you pull newer code, run `npm run build` again and press the reload arrow on DOMNote's card.
 
-To note pages opened from a file on your computer, also turn on **Allow access to file URLs** on that page.
+To note pages opened from a file on your computer, also turn on **Allow access to file URLs** on DOMNote's details page. Such a note keeps only the folder and file name, so open the file yourself before pressing **Go to page**.
 
 ## Make notes
 
@@ -46,7 +46,7 @@ Choose **Fix** for something broken (recent errors on your development site go a
 
 1. In the side panel, press **Make brief**. Check the pictures and leave out any you do not want to send.
 2. **Copy for AI** puts the brief on the clipboard. Paste it into an agent that has your site's code. **Save package** makes a zip with the brief and the pictures.
-3. When the agent is done, paste its whole reply into **Results**. Anything it left out shows as **Missed**.
+3. When the agent is done, paste its whole reply into **Results**. Anything it left out shows as **Missed**. **Copy … again** gives you a brief once more, for instance a later part of a very long one.
 4. Press **Review** and check each change: **Accept** it, or say what is **Still wrong** and make a follow-up brief.
 
 ## Exact file and line
