@@ -1,0 +1,144 @@
+// Messages between the parts of the extension. Each is checked on arrival.
+
+import { z } from 'zod';
+import {
+  appliesToSchema,
+  attachSchema,
+  kindSchema,
+  noteDraftSchema,
+  noteSchema,
+  placeSchema,
+  rectSchema,
+  sourceSchema,
+  textEditSchema,
+} from './schema';
+
+/** A remark that is still being typed, kept so that a reload does not lose it. */
+export const typingSchema = z.object({
+  kind: kindSchema,
+  remark: z.string().max(4000),
+  textEdit: textEditSchema.optional(),
+  target: z.enum(['element', 'page', 'site']),
+  selector: z.string().max(1000),
+});
+export type Typing = z.infer<typeof typingSchema>;
+
+/** From the page to the background. */
+export const contentMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('overlay/hello'),
+    url: z.string().max(4000),
+    title: z.string().max(500),
+  }),
+  z.object({ type: z.literal('overlay/closed') }),
+  z.object({ type: z.literal('overlay/mode'), picking: z.boolean() }),
+  // The note box that is open on the page, so the side panel can offer the same one.
+  z.object({
+    type: z.literal('overlay/box'),
+    box: z
+      .object({
+        title: z.string().max(300),
+        similar: z.number().int().min(1),
+        kind: kindSchema,
+        remark: z.string().max(4000),
+      })
+      .nullable(),
+  }),
+  z.object({ type: z.literal('note/draft'), draft: noteDraftSchema }),
+  z.object({
+    type: z.literal('note/patch'),
+    id: z.string().max(60),
+    sources: z.array(sourceSchema).max(12).optional(),
+    framework: z.enum(['next', 'react', 'other']).optional(),
+    attach: attachSchema.optional(),
+    places: z.array(placeSchema).min(1).max(12).optional(),
+  }),
+  z.object({
+    type: z.literal('shot/request'),
+    noteId: z.string().max(60),
+    which: z.enum(['before', 'now']),
+  }),
+  z.object({
+    type: z.literal('typing/save'),
+    url: z.string().max(4000),
+    typing: typingSchema.nullable(),
+  }),
+]);
+export type ContentMessage = z.infer<typeof contentMessageSchema>;
+
+/** From the side panel to the background. */
+export const panelMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('page/goto'), noteId: z.string().max(60), takeNow: z.boolean() }),
+  z.object({ type: z.literal('page/pick'), tabId: z.number().int() }),
+  z.object({ type: z.literal('page/repin'), tabId: z.number().int(), noteId: z.string().max(60) }),
+  z.object({
+    type: z.literal('page/note-box'),
+    tabId: z.number().int(),
+    kind: kindSchema,
+    remark: z.string().max(4000),
+    appliesTo: appliesToSchema,
+  }),
+  // The panel changed something. A message wakes the worker; a broadcast would not.
+  z.object({ type: z.literal('notes/changed') }),
+  z.object({
+    type: z.literal('site/always-on'),
+    tabId: z.number().int(),
+    origin: z.string().max(300),
+    on: z.boolean(),
+  }),
+]);
+export type PanelMessage = z.infer<typeof panelMessageSchema>;
+
+/** From the background to the page. */
+export const overlayMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('overlay/start'), picking: z.boolean() }),
+  z.object({ type: z.literal('overlay/stop') }),
+  z.object({ type: z.literal('overlay/refresh') }),
+  z.object({ type: z.literal('overlay/flash'), noteId: z.string(), takeNow: z.boolean() }),
+  z.object({ type: z.literal('overlay/repin'), noteId: z.string() }),
+  z.object({
+    type: z.literal('overlay/save-box'),
+    kind: kindSchema,
+    remark: z.string().max(4000),
+    appliesTo: appliesToSchema,
+  }),
+  z.object({
+    type: z.literal('shot/measure'),
+    noteId: z.string(),
+    which: z.enum(['before', 'now']),
+  }),
+  z.object({ type: z.literal('shot/after'), noteId: z.string(), which: z.enum(['before', 'now']) }),
+]);
+export type OverlayMessage = z.infer<typeof overlayMessageSchema>;
+
+export const measureReplySchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    viewport: z.object({ width: z.number().positive(), height: z.number().positive() }),
+    rect: rectSchema,
+    hide: z.array(rectSchema).max(2000),
+  }),
+  z.object({ ok: z.literal(false), error: z.string().max(300) }),
+]);
+export type MeasureReply = z.infer<typeof measureReplySchema>;
+
+export const helloReplySchema = z.object({
+  ok: z.literal(true),
+  projectName: z.string().optional(),
+  extraMasks: z.array(z.string()),
+  devOrigins: z.array(z.string()),
+  notes: z.array(noteSchema),
+  typing: typingSchema.optional(),
+});
+export type HelloReply = z.infer<typeof helloReplySchema>;
+
+export const draftReplySchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), note: noteSchema, projectName: z.string() }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+export type DraftReply = z.infer<typeof draftReplySchema>;
+
+export const okReplySchema = z.object({ ok: z.boolean(), error: z.string().optional() });
+export type OkReply = z.infer<typeof okReplySchema>;
+
+export type PageBox = Extract<ContentMessage, { type: 'overlay/box' }>['box'];
