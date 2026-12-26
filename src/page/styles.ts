@@ -45,9 +45,12 @@ button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0
 .toolbar {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
   display: flex; gap: 6px; padding: 6px; align-items: center; white-space: nowrap;
+  /* Without its own width, a box starting at 50% gets only the other half of the window. */
+  width: max-content; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: center;
 }
+@media (max-width: 559px) { .toolbar .hint { display: none; } }
 .toolbar .hint { color: var(--muted); font-size: 12px; padding: 0 6px; }
-.box { position: fixed; width: 320px; max-height: calc(100vh - 16px); overflow: auto; padding: 12px; }
+.box { position: fixed; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 12px; }
 .box header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .box header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -83,7 +86,7 @@ textarea {
   position: fixed; pointer-events: auto; border: 2px solid var(--accent); border-radius: 4px;
   padding: 0; margin: 0; resize: both; overflow: auto; min-height: 0;
 }
-.toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 8px 14px; max-width: 90vw; }
+.toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 8px 14px; width: max-content; max-width: 90vw; }
 .flash { position: fixed; border: 4px solid #e11d48; border-radius: 6px; pointer-events: none; animation: flash 0.5s 3 alternate; }
 @keyframes flash { from { opacity: 1; } to { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .flash { animation: none; } }

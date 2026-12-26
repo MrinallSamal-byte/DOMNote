@@ -7,6 +7,7 @@ import { type BrowserContext, chromium, expect, type Page } from '@playwright/te
 import type { Note } from '../../src/core/schema';
 
 const BUILD = resolve('.output-test/chrome-mv3');
+export const RELEASE = resolve('.output/chrome-mv3');
 
 export class Loaded {
   private constructor(
@@ -15,11 +16,11 @@ export class Loaded {
     readonly panel: Page,
   ) {}
 
-  static async launch(profile: string): Promise<Loaded> {
+  static async launch(profile: string, build = BUILD): Promise<Loaded> {
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
       viewport: { width: 1000, height: 700 },
-      args: [`--disable-extensions-except=${BUILD}`, `--load-extension=${BUILD}`],
+      args: [`--disable-extensions-except=${build}`, `--load-extension=${build}`],
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const id = new URL(worker.url()).host;

@@ -3,11 +3,12 @@
 
 import { signal } from '@preact/signals';
 import { render } from 'preact';
-import { cleanText, cleanUrl } from '../core/clean';
+import { cleanText, cleanUrl, hidePaths } from '../core/clean';
 import {
   draftReplySchema,
   helloReplySchema,
   type MeasureReply,
+  type OkReply,
   type OverlayMessage,
   okReplySchema,
   overlayMessageSchema,
@@ -16,6 +17,7 @@ import {
 import { isDevAddress, originOf, routeKey } from '../core/project';
 import type { Note, NoteDraft, Place, Rect, Source } from '../core/schema';
 import { LIMITS } from '../core/schema';
+import { componentOf } from '../core/source-frames';
 import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
 import {
   allRoots,
@@ -39,6 +41,7 @@ import { editableText, editorStyle } from './text-edit';
 type Outline = { x: number; y: number; width: number; height: number; kind: string };
 
 type BoxState = {
+  id: string;
   target: 'element' | 'elements' | 'text' | 'area' | 'page';
   /** In the same order as `places`. */
   elements: Element[];
@@ -117,6 +120,7 @@ export function createOverlay() {
   let devOrigins: string[] = [];
   const held = new Map<string, Held>();
   const found = new Map<string, Found>();
+  let boxes = 0;
   let hover: Element | null = null;
   let hoverChain: Element[] = [];
   let lastRoute = routeKey(location.href);
@@ -129,7 +133,7 @@ export function createOverlay() {
 
   const send = (message: unknown): Promise<unknown> =>
     chrome.runtime.sendMessage(message).catch((error: unknown) => {
-      if (!chrome.runtime?.id) set({ stale: true });
+      if (!chrome.runtime?.id) retire();
       throw error;
     });
   const quietly = (message: unknown) => void send(message).catch(() => undefined);
@@ -245,9 +249,18 @@ export function createOverlay() {
     timers = [
       window.setInterval(() => {
         checkRoute();
-        if (!chrome.runtime?.id) set({ stale: true, mode: 'idle', box: null, pins: [] });
+        if (!chrome.runtime?.id) retire();
       }, 1000),
     ];
+  }
+
+  /** The extension was updated or removed under this page: leave only the notice. */
+  function retire() {
+    picker?.stop();
+    observer?.disconnect();
+    for (const timer of timers) clearInterval(timer);
+    clearTimeout(attachTimer);
+    set({ stale: true, mode: 'idle', box: null, editor: null, pins: [] });
   }
 
   const navigation = () => (window as unknown as { navigation?: EventTarget }).navigation;
@@ -361,6 +374,17 @@ export function createOverlay() {
     return { x: r.x, y: r.y, width: r.width, height: r.height, kind };
   }
 
+  const components = new WeakMap<Element, string>();
+  function componentFor(element: Element): string {
+    if (!isDev()) return '';
+    let name = components.get(element);
+    if (name === undefined) {
+      name = cleanText(componentOf(askProbe(element, channel)?.levels ?? []) ?? '', 60);
+      components.set(element, name);
+    }
+    return name;
+  }
+
   function redraw() {
     frame = 0;
     const { box, mode } = view.value;
@@ -382,8 +406,9 @@ export function createOverlay() {
     } else if (mode === 'element' && hover?.isConnected) {
       const outline = outlineOf(hover, 'hover');
       outlines.push(outline);
+      const component = componentFor(hover);
       tag = {
-        text: labelOf(hover, mask()),
+        text: [labelOf(hover, mask()), component].filter(Boolean).join(' · '),
         x: Math.max(0, outline.x),
         y: outline.y > 24 ? outline.y - 22 : outline.y + outline.height + 4,
       };
@@ -452,6 +477,7 @@ export function createOverlay() {
 
   function openBox(next: Partial<BoxState> & Pick<BoxState, 'target' | 'elements'>) {
     const box: BoxState = {
+      id: `${channel}-${++boxes}`,
       places: next.elements.map((el) => fingerprint(el, extraMasks)),
       chain: [],
       draft: blank(),
@@ -471,6 +497,7 @@ export function createOverlay() {
       type: 'overlay/box',
       box: box
         ? {
+            id: box.id,
             title: titleOf(box).slice(0, 300),
             similar: box.target === 'element' ? (box.places[0]?.similar ?? 1) : 1,
             kind: box.draft.kind,
@@ -769,13 +796,14 @@ export function createOverlay() {
       draft.errors = isDev()
         ? readErrors(channel)
             .slice(-LIMITS.errors)
-            .map((line) => cleanText(line, LIMITS.short))
+            .map((line) => cleanText(hidePaths(line), LIMITS.short))
             .filter(Boolean)
         : [];
     }
     const { message: _gone, ...rest } = box;
     set({ box: { ...rest, draft, armed: false } });
     keepTyping();
+    if (patch.kind && patch.kind !== box.draft.kind) reportBox();
   }
 
   function typingOf(box: BoxState): Typing | null {
@@ -1057,7 +1085,7 @@ export function createOverlay() {
 
   // ---- Going to a note ----
 
-  async function flash(noteId: string, takeNow: boolean) {
+  async function flash(noteId: string, takeNow: boolean): Promise<OkReply> {
     for (let attempt = 0; attempt < 10; attempt++) {
       if (!notes.some((n) => n.id === noteId)) await hello(false);
       else await runAttach();
@@ -1067,20 +1095,31 @@ export function createOverlay() {
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     const note = notes.find((n) => n.id === noteId);
-    if (!note) return;
+    if (!note) return { ok: false, error: 'That note is not on this page.' };
     const at = found.get(noteId);
     if (note.places.length && (!at?.element || at.state === 'lost')) {
-      toast(`N${note.number} is not on this page.`);
-      return;
+      const error = `N${note.number} is not on this page.`;
+      toast(error);
+      return { ok: false, error };
     }
     at?.element?.scrollIntoView({ block: 'center', inline: 'nearest' });
     await painted();
-    if (takeNow) await send({ type: 'shot/request', noteId, which: 'now' });
+    let result: OkReply = { ok: true };
+    if (takeNow && at?.state === 'maybe') {
+      // A picture of what may be another element would pass for proof of the change.
+      const error = `N${note.number} may be in the wrong place, so no new picture was taken. Check its pin.`;
+      toast(error);
+      result = { ok: false, error };
+    } else if (takeNow) {
+      result = okReplySchema.parse(await send({ type: 'shot/request', noteId, which: 'now' }));
+      if (!result.ok) toast(result.error ?? 'No new picture was taken.');
+    }
     if (at?.element) {
       set({ flash: outlineOf(at.element, 'flash') });
       window.setTimeout(() => set({ flash: null }), 2000);
     }
     redraw();
+    return result;
   }
 
   // ---- Messages ----
@@ -1105,14 +1144,18 @@ export function createOverlay() {
         await hello(false);
         break;
       case 'overlay/flash':
-        await flash(message.noteId, message.takeNow);
-        break;
+        return flash(message.noteId, message.takeNow);
       case 'overlay/repin':
         await hello(false);
         repick(message.noteId);
         break;
       case 'overlay/save-box':
-        change({ kind: message.kind, remark: message.remark, appliesTo: message.appliesTo });
+        change({
+          kind: message.kind,
+          remark: message.remark,
+          // "Not said" in the panel does not undo a choice made on the page.
+          ...(message.appliesTo === 'unset' ? {} : { appliesTo: message.appliesTo }),
+        });
         await save();
         return { ok: !view.value.box };
     }

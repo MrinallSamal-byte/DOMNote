@@ -37,6 +37,8 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('overlay/box'),
     box: z
       .object({
+        /** One per note being written, so the panel never carries text from one to another. */
+        id: z.string().max(60),
         title: z.string().max(300),
         similar: z.number().int().min(1),
         kind: kindSchema,
@@ -149,6 +151,7 @@ export const tabStateSchema = z.object({
   picking: z.boolean(),
   box: z
     .object({
+      id: z.string().max(60),
       title: z.string().max(300),
       similar: z.number().int().min(1),
       kind: kindSchema,

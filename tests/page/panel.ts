@@ -11,7 +11,13 @@ export const PANEL = 'http://localhost:4200/sidepanel.html';
 
 const STUB = `
   window.__sent = [];
+  window.__session = {};
   const listeners = { addListener() {}, removeListener() {} };
+  const changes = [];
+  window.__setSession = (values) => {
+    Object.assign(window.__session, values);
+    for (const listen of changes) listen({}, 'session');
+  };
   window.chrome = {
     runtime: {
       id: 'test-ext',
@@ -25,9 +31,9 @@ const STUB = `
       onActivated: listeners,
     },
     storage: {
-      session: { get: async () => ({}) },
+      session: { get: async () => ({ ...window.__session }) },
       local: { get: async () => ({}), set: async () => {} },
-      onChanged: listeners,
+      onChanged: { addListener: (listen) => changes.push(listen), removeListener() {} },
     },
     permissions: { request: async () => true },
   };

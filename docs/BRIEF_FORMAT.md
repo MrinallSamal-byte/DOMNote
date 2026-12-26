@@ -120,7 +120,7 @@ End your reply with this block, one entry for each of the 3 notes, in plain JSON
 - **Area:** lists the largest elements at least 60% inside the area, at most 8, plus their closest shared parent. Says "I marked an area, not one element."
 - **Text selection:** adds `selected text`, and the words before and after it.
 - **Whole page or whole site:** no element section.
-- **No exact source:** replace **Where in the code** with **Search clues**, best first: unique visible text, `id`, `data-testid`, `aria-label`, unusual class names, image file name, link target, then the page path. Say "Not exact: this page gave no source information."
+- **No exact source:** replace **Where in the code** with a **Search clues** line that says "Not exact: this page gave no source information." and points to the page data. The clues are listed there, best first: unique visible text, `id`, `data-testid`, `aria-label`, unusual class names, image file name, link target, then the page path. They are words from the page, so they stay inside the fence.
 - **Fix notes:** may add `errors on the page` to the page data, at most 5 lines.
 - **Follow-up:** the header says "Follow-up to DN-7F3K-2". Each note adds **Last time**, with the agent's status and summary, and **What is still wrong**, with the new remark or the answer to the agent's question.
 

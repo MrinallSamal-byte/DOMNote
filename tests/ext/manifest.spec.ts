@@ -30,6 +30,10 @@ test('the release manifest has exactly the planned permissions', () => {
   expect(manifest.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
   expect(manifest.minimum_chrome_version).toBe('141');
   expect(manifest.content_scripts).toBeUndefined();
+  // Alt+Shift+D does what the icon does. Pressing it for real is a check by hand.
+  expect(manifest.commands).toEqual({
+    _execute_action: { suggested_key: { default: 'Alt+Shift+D' } },
+  });
   expect(JSON.stringify(manifest)).not.toContain('<all_urls>');
 });
 

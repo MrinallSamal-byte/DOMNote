@@ -61,7 +61,7 @@ function Masks({ project }: { project: Project }) {
       }
     });
     if (bad) {
-      message.value = `“${bad}” is not a CSS selector.`;
+      message.value = `“${bad}” is not a CSS pattern DOMNote understands.`;
       return;
     }
     await getStore().updateProject(project.id, (p) => ({ ...p, extraMasks }));
@@ -71,8 +71,8 @@ function Masks({ project }: { project: Project }) {
     <>
       <h3>Hidden parts</h3>
       <p class="muted">
-        Password, payment and one-time-code fields are always covered. Add a CSS selector per line
-        for anything else.
+        Password, payment and one-time-code fields are always covered. To hide something else, add
+        its CSS pattern on a line of its own, such as .customer-name.
       </p>
       <textarea
         aria-label="Extra parts to hide"

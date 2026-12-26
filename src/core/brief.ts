@@ -47,7 +47,7 @@ function fence(content: string): string {
 /** Every line of the user's words, kept word for word. */
 export function quote(text: string): string {
   return text
-    .replace(/\r\n?/g, '\n')
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
     .split('\n')
     .map((line) => (line ? `> ${line}` : '>'))
     .join('\n');
@@ -66,7 +66,7 @@ type Trim = 0 | 1 | 2 | 3;
 
 const code = (loc: Loc) => `\`${loc.file.replace(/`/g, '')}:${loc.line}\``;
 
-function codeLines(place: Place, trim: Trim): string[] {
+function codeLines(place: Place): string[] {
   const { source } = place;
   if (source.level === 'exact') {
     const lines = ['- **Where in the code:**'];
@@ -77,16 +77,26 @@ function codeLines(place: Place, trim: Trim): string[] {
     }
     return lines;
   }
-  const lines = ['- **Search clues:** Not exact: this page gave no source information.'];
+  const where = source.clues.length ? ' Use the search clues in the page data.' : '';
+  const lines = [`- **Search clues:** Not exact: this page gave no source information.${where}`];
   if (source.components.length) {
     lines.push(`  - component path: ${source.components.map((c) => inline(c, 40)).join(' > ')}`);
   }
-  const clues = trim >= 3 ? source.clues.slice(0, 3) : source.clues;
-  for (const clue of clues) {
-    const once = clue.unique ? ' (only one on the page)' : '';
-    lines.push(`  - ${inline(clue.kind, 30)}: "${inline(clue.value, 100)}"${once}`);
-  }
   return lines;
+}
+
+/** Clues are words from the page, so they belong inside the page data fence. */
+function clueLines(place: Place, trim: Trim): string[] {
+  const { level, clues } = place.source;
+  const chosen = trim >= 3 ? clues.slice(0, 3) : clues;
+  if (level === 'exact' || !chosen.length) return [];
+  return [
+    'search clues, best first:',
+    ...chosen.map((clue) => {
+      const once = clue.unique ? ' (only one on the page)' : '';
+      return `  ${dataLine(clue.kind)}${once}: ${cut(dataLine(clue.value), 100)}`;
+    }),
+  ];
 }
 
 function pageData(note: Note, place: Place | undefined, trim: Trim): string[] {
@@ -110,6 +120,7 @@ function pageData(note: Note, place: Place | undefined, trim: Trim): string[] {
       lines.push(`styles: ${styles.map(([k, v]) => `${k} ${dataLine(v)}`).join('; ')}`);
     }
   }
+  if (place) lines.push(...clueLines(place, trim));
   if (note.kind === 'fix' && note.errors.length) {
     lines.push('errors on the page:');
     for (const error of note.errors) lines.push(`  ${dataLine(error)}`);
@@ -225,7 +236,7 @@ function section(note: Note, input: BriefInput, trim: Trim): string {
 
   const single = note.target === 'element' || note.target === 'text' ? note.places[0] : undefined;
   if (single) {
-    details.push(...codeLines(single, trim));
+    details.push(...codeLines(single));
     if (single.similar > 1) {
       details.push(
         `- **Which one on the page:** number ${single.index} of ${single.similar} that match`,
@@ -246,7 +257,7 @@ function section(note: Note, input: BriefInput, trim: Trim): string {
     note.places.forEach((place, i) => {
       const id = `${label(note)}${letters(i)}`;
       const parent = place.isParent ? ' (the closest shared parent)' : '';
-      out.push(`#### ${id} · ${inline(place.label)}${parent}`, '', ...codeLines(place, trim));
+      out.push(`#### ${id} · ${inline(place.label)}${parent}`, '', ...codeLines(place));
       if (place.similar > 1) {
         out.push(
           `- **Which one on the page:** number ${place.index} of ${place.similar} that match`,

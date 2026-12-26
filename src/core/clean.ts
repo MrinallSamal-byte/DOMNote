@@ -76,6 +76,34 @@ export function cut(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+const HOME_FOLDER =
+  /^.*?[\\/](?:home|Users|Documents(?:%20| )and(?:%20| )Settings)[\\/][^\\/]+(?=[\\/]|$)/i;
+
+/**
+ * The end of a path on the user's disk: its folder and file name. The start is dropped
+ * because it usually holds the user's name.
+ */
+export function shortFilePath(path: string): string {
+  const parts = path.replace(HOME_FOLDER, '').split(/[\\/]/);
+  return `/${parts
+    .filter((part) => part && !/^[A-Za-z]:$/.test(part))
+    .slice(-2)
+    .join('/')}`;
+}
+
+/** Vite serves files from outside the project under `/@fs/` and their whole disk path. */
+const hideServedDiskPath = (path: string) =>
+  path.replace(/\/@fs\/.*$/, (served) => `/@fs/\u2026${shortFilePath(served.slice(4))}`);
+
+const DISK_PATH =
+  /(?<![\w.:/-])(?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/(?:home|Users|root|var|private|tmp|mnt|opt|srv|workspaces|Volumes)\/)[^\s:()'"<>]+/g;
+
+/** For error lines, which often name files on the disk of whoever runs the site. */
+export const hidePaths = (text: string): string =>
+  text
+    .replace(/\/@fs\/[^\s:()'"<>?#]+/g, hideServedDiskPath)
+    .replace(DISK_PATH, (path) => `\u2026${shortFilePath(path)}`);
+
 /**
  * Keeps the path and the names of query keys, never their values. A fragment stays only when
  * it is a route (`#/...` or `#!...`).
@@ -90,6 +118,10 @@ export function cleanUrl(raw: string): string {
   if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'javascript:') {
     return `${url.protocol}${HIDDEN}`;
   }
+  if (url.protocol === 'file:') {
+    const route = /^#!?\//.test(url.hash) ? url.hash.split('?')[0] : '';
+    return cut(hideSecrets(`file:///\u2026${shortFilePath(url.pathname)}${route}`), 2000);
+  }
   url.username = '';
   url.password = '';
   const keys = [...new Set([...url.searchParams.keys()])];
@@ -97,7 +129,7 @@ export function cleanUrl(raw: string): string {
   const hash = /^#!?\//.test(url.hash) ? url.hash.split('?')[0] : '';
   // `origin` is "null" for schemes such as file: and, in some parsers, extension pages.
   const origin = url.origin === 'null' ? `${url.protocol}//${url.host}` : url.origin;
-  const base = `${origin}${url.pathname}`;
+  const base = `${origin}${hideServedDiskPath(url.pathname)}`;
   return cut(hideSecrets(`${base}${query}${hash}`), 2000);
 }
 
@@ -115,7 +147,7 @@ export function cleanHref(raw: string): string {
   );
   const keptQuery = keys.length ? `?${keys.map((k) => `${k}=`).join('&')}` : '';
   const keptHash = /^!?\//.test(hash) ? `#${hash.split('?')[0]}` : '';
-  return cut(hideSecrets(`${path}${keptQuery}${keptHash}`), 500);
+  return cut(hideSecrets(`${hideServedDiskPath(path)}${keptQuery}${keptHash}`), 500);
 }
 
 function splitOnce(text: string, separator: string): [string, string] {

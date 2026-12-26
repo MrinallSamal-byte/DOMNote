@@ -211,6 +211,18 @@ export function createHandlers(store: Store, platform: Platform) {
   return { content, takeShot };
 }
 
+export const CANNOT = "Chrome doesn't let extensions work on this page.";
+
+/** Turns Chrome's reason for refusing to inject into words that say what to do. */
+export function startProblem(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/file:\/\/|file scheme/i.test(text)) {
+    return 'To note a file on your computer, open chrome://extensions, choose Details under DOMNote, and turn on "Allow access to file URLs".';
+  }
+  if (/chrome:|gallery|cannot be scripted/i.test(text)) return CANNOT;
+  return 'Click the DOMNote icon on that tab to start.';
+}
+
 export function shotProblem(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   if (/activeTab|all_urls|Cannot access|permission/i.test(text)) {

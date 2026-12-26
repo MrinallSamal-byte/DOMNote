@@ -213,6 +213,7 @@ export type Tally = {
   needsAnswer: number;
   notDone: number;
   waiting: number;
+  deleted: number;
 };
 
 /** Counts for every note of a brief, by what the last reply to it said. */
@@ -224,8 +225,13 @@ export function tally(notes: Note[], briefId: string): Tally {
     needsAnswer: 0,
     notDone: 0,
     waiting: 0,
+    deleted: 0,
   };
   for (const note of notes) {
+    if (note.deletedAt) {
+      counts.deleted++;
+      continue;
+    }
     const result = [...note.history]
       .reverse()
       .find((h) => h.type === 'result' && h.briefId === briefId);
@@ -245,6 +251,7 @@ export function tallyText(t: Tally): string {
     parts.push(`${t.needsAnswer} ${t.needsAnswer === 1 ? 'needs' : 'need'} your answer`);
   if (t.notDone) parts.push(`${t.notDone} not done`);
   if (t.waiting) parts.push(`${t.waiting} with no reply yet`);
+  if (t.deleted) parts.push(`${t.deleted} deleted`);
   return parts.join(', ');
 }
 

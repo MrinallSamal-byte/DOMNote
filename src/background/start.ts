@@ -13,11 +13,10 @@ import {
 import { originOf, routeKey } from '../core/project';
 import { openStore, type Store } from '../store/db';
 import { composeShot } from './compose';
-import { createHandlers, type Handlers, type Platform } from './handlers';
+import { CANNOT, createHandlers, type Handlers, type Platform, startProblem } from './handlers';
 
 export const CHANNEL = 'domnote';
 const tabKey = (tabId: number) => `tab:${tabId}`;
-const CANNOT = "Chrome doesn't let extensions work on this page.";
 
 const isOwnPage = (url: string | undefined) => !!url?.startsWith(chrome.runtime.getURL(''));
 
@@ -67,6 +66,10 @@ async function tabStates(): Promise<[number, TabState][]> {
 /** Puts the page script and the overlay into a tab and starts it. */
 async function start(tabId: number, picking: boolean): Promise<OkReply> {
   try {
+    if (isOwnPage((await platform.getTab(tabId))?.url)) {
+      await platform.send(tabId, { type: 'overlay/start', picking });
+      return { ok: true };
+    }
     await chrome.scripting
       .executeScript({
         target: { tabId, allFrames: true },
@@ -84,14 +87,7 @@ async function start(tabId: number, picking: boolean): Promise<OkReply> {
     await platform.send(tabId, { type: 'overlay/start', picking });
     return { ok: true };
   } catch (error) {
-    const text = error instanceof Error ? error.message : String(error);
-    if (/file:\/\/|file scheme/i.test(text)) {
-      return { ok: false, error: 'Allow access to file URLs on the DOMNote extension page first.' };
-    }
-    if (/chrome:|gallery|cannot be scripted|extensions gallery/i.test(text)) {
-      return { ok: false, error: CANNOT };
-    }
-    return { ok: false, error: 'Click the DOMNote icon on that tab to start.' };
+    return { ok: false, error: startProblem(error) };
   }
 }
 
@@ -143,7 +139,14 @@ async function goto(store: Store, noteId: string, takeNow: boolean): Promise<OkR
     }
   }
   if (tabId === undefined) {
-    if (!/^(https?|file):/.test(note.page.url)) return { ok: false, error: CANNOT };
+    // A note keeps only the end of a file's path, so DOMNote cannot open it by itself.
+    if (note.page.url.startsWith('file:')) {
+      return {
+        ok: false,
+        error: 'Open that file in a tab, click the DOMNote icon, then try again.',
+      };
+    }
+    if (!/^https?:/.test(note.page.url)) return { ok: false, error: CANNOT };
     const tab = await chrome.tabs.create({ url: note.page.url });
     if (tab.id === undefined) return { ok: false, error: 'The page could not be opened.' };
     tabId = tab.id;

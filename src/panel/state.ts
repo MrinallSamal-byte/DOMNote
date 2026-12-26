@@ -32,6 +32,8 @@ export type Data = {
   projects: Project[];
   project: Project | undefined;
   notes: Note[];
+  /** Kept so that a brief that held them still counts them. */
+  deleted: Note[];
   broken: number;
   briefs: Brief[];
   tab: Tab | undefined;
@@ -44,6 +46,7 @@ export const data = signal<Data>({
   projects: [],
   project: undefined,
   notes: [],
+  deleted: [],
   broken: 0,
   briefs: [],
   tab: undefined,
@@ -113,12 +116,13 @@ async function load(): Promise<void> {
     forTab ??
     projects.find((p) => p.id === data.value.project?.id) ??
     projects[0];
-  const list = project ? await store.listNotes(project.id) : { notes: [], broken: 0 };
+  const list = project ? await store.listNotes(project.id, true) : { notes: [], broken: 0 };
   const briefs = project ? await store.listBriefs(project.id) : [];
   data.value = {
     projects,
     project,
-    notes: list.notes,
+    notes: list.notes.filter((n) => !n.deletedAt),
+    deleted: list.notes.filter((n) => n.deletedAt),
     broken: list.broken,
     briefs,
     tab,

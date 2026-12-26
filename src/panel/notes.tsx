@@ -1,4 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { PageBox } from '../core/messages';
+import { hasLocalOrigin } from '../core/project';
 import type { AppliesTo, Kind, Note, Status } from '../core/schema';
 import { isForNextBrief } from '../core/status';
 import { KIND_LABELS, NoteRow } from './common';
@@ -13,15 +15,14 @@ const FILTERS: [string, Status[] | null][] = [
 ];
 
 /** The same note box as on the page, for when the page steals the keyboard. */
-function PageBoxForm() {
-  const { tab } = data.value;
-  const box = tab?.box;
-  const [kind, setKind] = useState<Kind>(box?.kind ?? 'change');
-  const [remark, setRemark] = useState(box?.remark ?? '');
+function BoxForm({ tabId, box }: { tabId: number; box: NonNullable<PageBox> }) {
+  const [kind, setKind] = useState<Kind>(box.kind);
+  const [remark, setRemark] = useState(box.remark);
   const [appliesTo, setAppliesTo] = useState<AppliesTo>('unset');
-  if (!tab || !box) return null;
+  // The kind can also be changed on the page.
+  useEffect(() => setKind(box.kind), [box.kind]);
   const save = async () => {
-    if (await act({ type: 'page/note-box', tabId: tab.id, kind, remark, appliesTo })) setRemark('');
+    if (await act({ type: 'page/note-box', tabId, kind, remark, appliesTo })) setRemark('');
   };
   return (
     <section class="card" aria-label="Note for the picked element">
@@ -74,6 +75,13 @@ function PageBoxForm() {
   );
 }
 
+export function PageBoxForm() {
+  const { tab } = data.value;
+  if (!tab?.box) return null;
+  // Started afresh for another note, and when the page hands over what was typed there.
+  return <BoxForm key={`${tab.box.id}|${tab.box.remark}`} tabId={tab.id} box={tab.box} />;
+}
+
 function byPage(notes: Note[]): [string, Note[]][] {
   const groups = new Map<string, Note[]>();
   for (const note of notes) {
@@ -90,15 +98,11 @@ export function NotesView() {
   const shown = wanted ? notes.filter((n) => wanted.includes(n.status)) : notes;
   const toSend = notes.filter(isForNextBrief).length;
   const origins = project?.origins ?? [];
-  const local = origins.some((o) =>
-    /^(https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[^/]+\.localhost)|file:|chrome-extension:)/.test(
-      o,
-    ),
-  );
+  const local =
+    hasLocalOrigin({ origins }) || origins.some((o) => o.startsWith('chrome-extension:'));
 
   return (
     <>
-      <PageBoxForm />
       {origins.every((o) => o.startsWith('chrome-extension:')) && origins.length > 0 && (
         <p class="muted">This is the practice project. Delete it in Settings when you are done.</p>
       )}

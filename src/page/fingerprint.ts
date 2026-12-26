@@ -1,6 +1,7 @@
 // Everything a note remembers about an element. Input values are never read.
 
 import { cleanHref, cleanText, collapse, cut, hideSecrets, stripInvisible } from '../core/clean';
+import { routeKey } from '../core/project';
 import type { Clue, Place } from '../core/schema';
 import { emptySource, LIMITS } from '../core/schema';
 import { allElements, DEEP, isOwn, isShadowRoot, parentOf, type Root, viewportRect } from './dom';
@@ -422,7 +423,8 @@ export function cluesFor(el: Element, mask: string): Clue[] {
   }
   add('heading above it', headingAbove(el, mask), false);
   const view = doc.defaultView ?? window;
-  add('page path', cleanHref(view.location.pathname), false);
+  const { protocol, pathname, href: address } = view.location;
+  add('page path', protocol === 'file:' ? routeKey(address) : cleanHref(pathname), false);
   return clues.slice(0, 24);
 }
 

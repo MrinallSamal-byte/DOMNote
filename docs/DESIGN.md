@@ -249,7 +249,7 @@ stateDiagram-v2
 
 ### On the page
 
-- **Hover:** a thin outline and a small label with the element's name and, once known, its component.
+- **Hover:** a thin outline and a small label with the element's name and, on development sites, the component that wrote it.
 - **Toolbar** at the bottom centre: Element, Text, Area, Page, Done. Keys: `E`, `T`, `A`, `P`, `Esc`.
 - **Choosing the right box:** arrow up selects the parent, arrow down goes back. This solves most mis-clicks.
 - **Note box:** kind (Change, Fix, Ask), the remark, and Save. Two rows appear only when useful: "Just this one / All 3 like this", and "Any screen / Around 390 px". `Ctrl` or `Cmd` with `Enter` saves. An unsaved remark survives a click elsewhere and a reload.
@@ -262,8 +262,8 @@ stateDiagram-v2
 1. **Notes** (home): project name, count, notes grouped by page, filters by status. Main button: **Make brief (12)**.
 2. **Note:** picture, remark, details, source, history, delete.
 3. **Make brief:** which notes (default: every open and reopened note), overlap warnings, a preview of the pictures with "leave this picture out", then **Copy for AI** and **Save package**.
-4. **Results:** a paste box, then "11 of 12 done, 1 missed", grouped with the missed ones first.
-5. **Review:** one note at a time. Before and now, the agent's sentence, **Accept**, **Still wrong**. "Go to page" opens the right page and scrolls to the pin.
+4. **Results:** a paste box, then "11 of 12 done, 1 missed", grouped with the missed ones first. A note deleted after the brief went out still counts in the total and is named, so a gap is never hidden. A button copies the shown brief again, so that no part of a split brief is stranded when the panel is left.
+5. **Review:** one note at a time. Before and now, the agent's sentence, **Accept**, **Still wrong**. "Go to page" opens the right page and scrolls to the pin. When the note is not found, or may be in the wrong place, no new picture is taken and the panel says why: a picture of another element would pass for proof.
 6. **Settings:** hidden parts, addresses in this project, backup, import, delete project.
 
 First run shows one screen with three lines on how it works, and opens a sample page to try.
@@ -319,7 +319,7 @@ The Next.js address is internal and undocumented, so treat any failure as "no ex
 
 **Step 4, tidy.**
 - Drop files in `node_modules` and frames marked `ignored`.
-- Make paths relative to the project. The part before `/.next/` in a server frame is the root. Otherwise start at the first `src`, `app`, `pages`, `components` or `lib` folder. **Never put an absolute path in a note**, because it can hold the user's name.
+- Make paths relative to the project. The part before `/.next/` in a server frame is the root. Otherwise start at the first `src`, `app`, `pages`, `components` or `lib` folder. **Never put an absolute path in a note**, because it can hold the user's name. The same rule covers other places a disk path can turn up: a `file:` page keeps only its folder and file name (so Go to page cannot open it by itself), and so do Vite's `/@fs/` addresses and paths in error lines.
 - The first project frame of the element itself is `rendered`. If its only frames are in a library, as with `next/link`, leave `rendered` empty. Later project frames are `usedAt`, at most 4.
 - Cache scripts and maps per page load. Limits: 20 MB a map, 30 fetches a note.
 
@@ -405,7 +405,7 @@ DOMNote itself makes no network request except the same-origin source lookups on
 | Long virtual lists | "Not on this page" until it scrolls into view. |
 | Two tabs of one site | Both update through change events. |
 | `chrome://` pages, the Web Store, PDFs | The panel says "Chrome doesn't let extensions work on this page." |
-| `file://` pages | Work after the user allows file access. The panel shows how. |
+| `file://` pages | Work after the user allows file access. The panel shows how. Only the folder and file name are kept. |
 | The service worker stops midway | Every message is one complete step, and the queue is rebuilt from the database. |
 | The extension updates while a page is open | The old overlay notices its context is gone, removes itself and asks for a reload. |
 | Storage full | Keep the text, drop the picture, and say so. |

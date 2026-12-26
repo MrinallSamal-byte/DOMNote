@@ -1,6 +1,6 @@
 import { BriefView } from './brief';
 import { NoteView } from './note';
-import { NotesView } from './notes';
+import { NotesView, PageBoxForm } from './notes';
 import { ResultsView } from './results';
 import { ReviewView } from './review';
 import { ImportButton, SettingsView } from './settings';
@@ -110,6 +110,8 @@ export function App() {
             {message.value}
           </p>
         )}
+        {/* Outside the screens: it is needed before the first note, and on any of them. */}
+        <PageBoxForm />
         <Screen />
       </main>
     </>

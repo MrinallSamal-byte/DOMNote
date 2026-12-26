@@ -73,6 +73,7 @@ export function ResultsView({ briefId }: { briefId?: string }) {
   }
   const notes = notesOf(brief);
   const replied = notes.some((n) => lastResult(n, brief.id));
+  const gone = data.value.deleted.filter((n) => brief.noteIds.includes(n.id));
   const missed = notes.filter((n) => n.status === 'missed');
   const reopened = notes.filter((n) => n.status === 'reopened');
 
@@ -108,6 +109,12 @@ export function ResultsView({ briefId }: { briefId?: string }) {
     message.value = 'Copied. Send it to your AI agent.';
   };
 
+  // A split brief has parts, and leaving this panel must not strand the ones not copied yet.
+  const copyBrief = async () => {
+    await navigator.clipboard.writeText(brief.text);
+    message.value = `Copied ${brief.id} again.`;
+  };
+
   const reopenMissed = async () => {
     for (const note of missed) {
       await getStore().updateNote(note.id, (n) =>
@@ -134,6 +141,11 @@ export function ResultsView({ briefId }: { briefId?: string }) {
           </label>
         </p>
       )}
+      <div class="row">
+        <button type="button" onClick={() => void copyBrief()}>
+          Copy {brief.id} again
+        </button>
+      </div>
       <textarea
         aria-label="The AI's reply"
         placeholder="Paste the AI's whole reply here"
@@ -162,8 +174,11 @@ export function ResultsView({ briefId }: { briefId?: string }) {
       )}
       {replied && (
         <p role="status" data-testid="tally">
-          <strong>{tallyText(tally(notes, brief.id))}</strong>
+          <strong>{tallyText(tally([...notes, ...gone], brief.id))}</strong>
         </p>
+      )}
+      {gone.length > 0 && (
+        <p class="warn">Deleted after this brief was made: {gone.map(label).join(', ')}.</p>
       )}
       {ignored.length > 0 && <p class="muted">Ignored, not in this brief: {ignored.join(', ')}</p>}
       {ORDER.map((group) => {

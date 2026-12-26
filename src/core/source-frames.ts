@@ -161,6 +161,13 @@ export type Level = { name?: string | undefined; loc?: Loc | undefined };
 const INTERNAL_COMPONENT =
   /(Router|Boundary|Provider|Context|Handler|Template|Root|HotReload|Overlay|Segment|Metadata|Viewport|Outlet|Suspense|Fragment)$|^(LinkComponent|LoadableComponent|Image|__next|Forward|Anonymous)|^[a-z]/;
 
+/** The component that wrote an element, for the label shown while hovering. */
+export const componentOf = (levels: { name?: string | null | undefined }[]): string | undefined =>
+  levels
+    .slice(1)
+    .map((level) => level.name)
+    .find((name): name is string => !!name && !INTERNAL_COMPONENT.test(name));
+
 const sameLoc = (a: Loc, b: Loc) => a.file === b.file && a.line === b.line && a.column === b.column;
 
 /**

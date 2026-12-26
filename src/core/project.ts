@@ -1,3 +1,4 @@
+import { shortFilePath } from './clean';
 import type { Project } from './schema';
 
 /** Path, plus the hash when it is a route. No query, no trailing slash. */
@@ -9,6 +10,8 @@ export function routeKey(raw: string): string {
     return '/';
   }
   const trim = (path: string) => path.replace(/\/+$/, '') || '/';
+  // A file's whole path holds the user's name. Its folder and name tell pages apart.
+  if (url.protocol === 'file:') url = new URL(`file://${shortFilePath(url.pathname)}${url.hash}`);
   if (/^#!?\//.test(url.hash)) {
     const route = url.hash.slice(url.hash.startsWith('#!') ? 2 : 1).split('?')[0] ?? '';
     const marker = url.hash.startsWith('#!') ? '#!' : '#';
