@@ -95,7 +95,9 @@ export function cleanUrl(raw: string): string {
   const keys = [...new Set([...url.searchParams.keys()])];
   const query = keys.length ? `?${keys.map((k) => `${encodeURIComponent(k)}=`).join('&')}` : '';
   const hash = /^#!?\//.test(url.hash) ? url.hash.split('?')[0] : '';
-  const base = url.protocol === 'file:' ? `file://${url.pathname}` : `${url.origin}${url.pathname}`;
+  // `origin` is "null" for schemes such as file: and, in some parsers, extension pages.
+  const origin = url.origin === 'null' ? `${url.protocol}//${url.host}` : url.origin;
+  const base = `${origin}${url.pathname}`;
   return cut(hideSecrets(`${base}${query}${hash}`), 2000);
 }
 

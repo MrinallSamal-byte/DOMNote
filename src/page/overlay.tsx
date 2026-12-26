@@ -1211,11 +1211,13 @@ export function createOverlay() {
   }
 
   return {
-    listen() {
+    /** Starts picking without being told to: for the sample page. */
+    start: () => handle({ type: 'overlay/start', picking: true }),
+    listen(unwrap: (raw: unknown) => unknown = (raw) => raw) {
       chrome.runtime.onMessage.addListener((raw, sender, respond) => {
         // Only the extension itself gives orders.
         if (sender.id !== chrome.runtime.id) return false;
-        const message = overlayMessageSchema.safeParse(raw);
+        const message = overlayMessageSchema.safeParse(unwrap(raw));
         if (!message.success) return false;
         void handle(message.data).then(respond, () => respond({ ok: false }));
         return true;

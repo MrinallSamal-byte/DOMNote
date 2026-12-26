@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sample page</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 32px; color: #111827; background: #ffffff; line-height: 1.5; }
+      .cards { display: flex; gap: 16px; flex-wrap: wrap; }
+      .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 16px; width: 200px; }
+      button.buy { padding: 4px 12px; border-radius: 6px; border: 1px solid #4f46e5; background: #4f46e5; color: #ffffff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A small shop to practise on</h1>
+      <p>Click a part of this page and write what you would change. Double-click words to rewrite them.</p>
+      <div class="cards">
+        <article class="card"><h2>Basic</h2><p>One seat.</p><button class="buy" type="button">Buy</button></article>
+        <article class="card"><h2>Pro</h2><p>Five seats.</p><button class="buy" type="button">Buy</button></article>
+        <article class="card"><h2>Team</h2><p>Twenty seats.</p><button class="buy" type="button">Buy</button></article>
+      </div>
+      <p><a href="#help">Read the help</a></p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

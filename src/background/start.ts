@@ -17,6 +17,8 @@ export const CHANNEL = 'domnote';
 const tabKey = (tabId: number) => `tab:${tabId}`;
 const CANNOT = "Chrome doesn't let extensions work on this page.";
 
+const isOwnPage = (url: string | undefined) => !!url?.startsWith(chrome.runtime.getURL(''));
+
 const platform: Platform = {
   async capture(tabId) {
     const tab = await chrome.tabs.get(tabId);
@@ -25,7 +27,13 @@ const platform: Platform = {
     return (await fetch(dataUrl)).blob();
   },
   compose: composeShot,
-  send: (tabId, message) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
+  async send(tabId, message) {
+    // The extension's own sample page is not reached through `tabs.sendMessage`.
+    if (isOwnPage((await platform.getTab(tabId))?.url)) {
+      return chrome.runtime.sendMessage({ forTab: tabId, message });
+    }
+    return chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+  },
   local: {
     get: async (key) => (await chrome.storage.local.get(key))[key],
     set: (key, value) => chrome.storage.local.set({ [key]: value }),
@@ -210,8 +218,9 @@ export function startBackground(): void {
         error: error instanceof Error ? error.message : 'Something went wrong.',
       });
 
-    const fromExtension = sender.url?.startsWith(chrome.runtime.getURL(''));
-    if (fromExtension) {
+    // The sample page is one of ours, but speaks as a page in a tab does.
+    const fromSample = sender.url?.startsWith(chrome.runtime.getURL('sample.html'));
+    if (isOwnPage(sender.url) && !fromSample) {
       if (__DOMNOTE_TEST__ && raw?.type === 'test/start' && typeof raw.url === 'string') {
         void chrome.tabs
           .query({})
@@ -229,7 +238,7 @@ export function startBackground(): void {
     // Anything else must come from a page in a tab.
     const tabId = sender.tab?.id;
     const url = sender.url;
-    if (tabId === undefined || !url || sender.frameId !== 0) return false;
+    if (tabId === undefined || !url || (sender.frameId ?? 0) !== 0) return false;
     const message = contentMessageSchema.safeParse(raw);
     if (!message.success) {
       respond({ ok: false, error: 'DOMNote could not read that.' });
@@ -246,6 +255,8 @@ export function startBackground(): void {
     if (change.status !== 'complete') return;
     void (async () => {
       const state = await platform.getTab(tabId);
+      // The sample page starts its own overlay.
+      if (isOwnPage(state?.url)) return;
       if (state) {
         const reply = await start(tabId, state.picking);
         if (!reply.ok) await platform.setTab(tabId, null);

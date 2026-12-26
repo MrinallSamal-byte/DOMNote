@@ -22,6 +22,8 @@ export function originOf(raw: string): string {
   try {
     const url = new URL(raw);
     if (url.protocol === 'file:') return 'file://';
+    // The sample page is the extension's own, and not every parser gives it an origin.
+    if (url.protocol === 'chrome-extension:') return `${url.protocol}//${url.host}`;
     return url.origin;
   } catch {
     return '';
