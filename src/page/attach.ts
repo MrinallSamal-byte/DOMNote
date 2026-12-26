@@ -9,7 +9,7 @@ import {
   cleanAttr,
   nameOf,
   roleOf,
-  similarTo,
+  shapeKey,
   stableClasses,
   textOf,
 } from './fingerprint';
@@ -28,7 +28,9 @@ export function createAttacher(extraMasks: readonly string[] = []) {
   // Caches live for one pass over the notes: the page does not change during it.
   let roots: Root[] = [];
   const texts = new WeakMap<Element, string>();
-  const similar = new WeakMap<Element, { all: Element[]; index: number }>();
+  const raw = new WeakMap<Element, string>();
+  // Look-alikes, worked out once for each tag in each root.
+  const groups = new WeakMap<Node, Map<string, Map<string, Element[]>>>();
   const byTag = new Map<string, Element[]>();
 
   const text = (el: Element) => {
@@ -39,6 +41,35 @@ export function createAttacher(extraMasks: readonly string[] = []) {
     }
     return value;
   };
+  const content = (el: Element) => {
+    let value = raw.get(el);
+    if (value === undefined) {
+      value = el.textContent ?? '';
+      raw.set(el, value);
+    }
+    return value;
+  };
+  function similarGroup(el: Element): { all: Element[]; index: number } {
+    const root = el.getRootNode() as Root;
+    let tags = groups.get(root);
+    if (!tags) {
+      tags = new Map();
+      groups.set(root, tags);
+    }
+    let shapes = tags.get(el.localName);
+    if (!shapes) {
+      shapes = new Map();
+      for (const other of root.querySelectorAll(CSS.escape(el.localName))) {
+        const key = shapeKey(other);
+        const list = shapes.get(key);
+        if (list) list.push(other);
+        else shapes.set(key, [other]);
+      }
+      tags.set(el.localName, shapes);
+    }
+    const all = (shapes.get(shapeKey(el)) ?? [el]).slice(0, 200);
+    return { all, index: Math.min(all.indexOf(el) + 1, 200) || 1 };
+  }
   const tagged = (tag: string) => {
     let list = byTag.get(tag);
     if (!list) {
@@ -67,7 +98,7 @@ export function createAttacher(extraMasks: readonly string[] = []) {
       if (!wanted) continue;
       // A cheap test first: the longest word of the stored text.
       const word = wanted.split(' ').sort((a, b) => b.length - a.length)[0] ?? '';
-      add(same.filter((el) => (el.textContent ?? '').includes(word) && text(el).includes(wanted)));
+      add(same.filter((el) => content(el).includes(word) && text(el).includes(wanted)));
     }
     if (stored.role && stored.name) {
       add(same.filter((el) => roleOf(el) === stored.role && nameOf(el, mask) === stored.name));
@@ -80,11 +111,7 @@ export function createAttacher(extraMasks: readonly string[] = []) {
   }
 
   function describe(el: Element, stored: StoredAnchor, bySelector: Element[]): Candidate {
-    let group = similar.get(el);
-    if (!group) {
-      group = similarTo(el);
-      similar.set(el, group);
-    }
+    const group = similarGroup(el);
     const attr = (name: string) => {
       const value = el.getAttribute(name);
       return value ? cleanAttr(name, value) : undefined;

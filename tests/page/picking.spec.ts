@@ -246,7 +246,7 @@ test('clicks and keys made by a script are ignored', async ({ fake, page }) => {
 
 test('Done stops picking and the close button removes DOMNote', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
-  await page.getByRole('button', { name: 'Stop picking (Esc)' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('#open-dialog').click();
   await expect(page.locator('#offer')).toBeVisible();
   await expect(fake.box).toBeHidden();
@@ -264,7 +264,7 @@ test('pins follow a route change inside a single-page app', async ({ fake, page 
   await page.getByRole('link', { name: 'About us' }).click({ modifiers: ['Alt'] });
   // Alt-click on a link downloads it in Chrome, so move with the keyboard instead if needed.
   if (!page.url().endsWith('/about')) {
-    await page.getByRole('button', { name: 'Stop picking (Esc)' }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
     await page.getByRole('link', { name: 'About us' }).click();
   }
   await expect(page).toHaveURL(`${NEXT}/about`);

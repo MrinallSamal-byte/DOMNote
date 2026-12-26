@@ -591,6 +591,33 @@ export function createOverlay() {
     openBox({ target: 'page', elements: [], places: [] });
   }
 
+  const shown = (el: Element) => {
+    if (el.localName === HOST_TAG || /^(script|style|template|noscript|br)$/.test(el.localName))
+      return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  /** Moves the highlight with the keyboard, for picking without a mouse. */
+  function walk(direction: 'up' | 'down' | 'left' | 'right') {
+    if (!hover?.isConnected) {
+      hover = [...document.body.children].find(shown) ?? null;
+      hoverChain = [];
+    } else if (direction === 'up' || direction === 'down') {
+      step(direction);
+      return;
+    } else {
+      let next: Element | null = hover;
+      do next = direction === 'right' ? next.nextElementSibling : next.previousElementSibling;
+      while (next && !shown(next));
+      if (!next) return;
+      hover = next;
+      hoverChain = [];
+    }
+    hover?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    redraw();
+  }
+
   function step(direction: 'up' | 'down') {
     const { box } = view.value;
     if (box) {
@@ -606,8 +633,11 @@ export function createOverlay() {
       return;
     }
     if (!hover) return;
-    const next = direction === 'up' ? parentOf(hover) : hoverChain.pop();
-    if (!next || next === document.documentElement) return;
+    const next =
+      direction === 'up'
+        ? parentOf(hover)
+        : (hoverChain.pop() ?? [...hover.children].find(shown) ?? null);
+    if (!next || next === document.documentElement || next === document.body) return;
     if (direction === 'up') hoverChain.push(hover);
     hover = next;
     redraw();
@@ -654,9 +684,16 @@ export function createOverlay() {
     const focused = document.activeElement;
     if (focused?.matches('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))
       return false;
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      if (!hover && !box) return false;
-      step(event.key === 'ArrowUp' ? 'up' : 'down');
+    const arrow = /^Arrow(Up|Down|Left|Right)$/.exec(event.key)?.[1]?.toLowerCase();
+    if (arrow && mode === 'element') {
+      if (box) {
+        if (arrow !== 'up' && arrow !== 'down') return false;
+        step(arrow);
+      } else walk(arrow as 'up' | 'down' | 'left' | 'right');
+      return true;
+    }
+    if (event.key === 'Enter' && mode === 'element' && !box && hover?.isConnected) {
+      onPick(hover, false);
       return true;
     }
     const key = event.key.toLowerCase();
@@ -1079,7 +1116,8 @@ export function createOverlay() {
         type="button"
         aria-pressed={pressed}
         title={label}
-        aria-label={label}
+        // Only the close button needs a name besides what it shows.
+        aria-label={text === '×' ? label : undefined}
         onClick={(e) => e.isTrusted && act()}
       >
         {text}

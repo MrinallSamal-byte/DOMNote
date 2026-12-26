@@ -25,5 +25,7 @@ export default defineConfig({
     host_permissions: testBuild ? [...localHosts, '<all_urls>'] : localHosts,
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: { default_title: 'DOMNote' },
+    // The same as clicking the icon, for the keyboard.
+    commands: { _execute_action: { suggested_key: { default: 'Alt+Shift+D' } } },
   },
 });
