@@ -200,8 +200,11 @@ export function startBackground(): void {
       },
     }).then(async (store) => {
       const day = 86_400_000;
-      await store.dropOldPending(new Date(Date.now() - day).toISOString());
-      await store.eraseDeleted(new Date(Date.now() - 7 * day).toISOString());
+      // Tidying up that fails must not keep anyone from their notes.
+      await Promise.allSettled([
+        store.dropOldPending(new Date(Date.now() - day).toISOString()),
+        store.eraseDeleted(new Date(Date.now() - 7 * day).toISOString()),
+      ]);
       return { store, handlers: createHandlers(store, platform) };
     });
     // A database that would not open is tried again with the next message.

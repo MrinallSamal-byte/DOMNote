@@ -106,3 +106,21 @@ test('a tried size is recorded, pictured as it was, and undone', async () => {
   await expect(buy).toHaveCSS('font-size', was);
   await ext.context.close();
 });
+
+test('the bar on the page opens the real side panel', async () => {
+  const ext = await Loaded.launch(profile);
+  const page = await ext.open(`${HTML}/index.html`, false);
+  const open = () =>
+    ext.panel.evaluate(
+      async () =>
+        (
+          await chrome.runtime.getContexts({
+            contextTypes: ['SIDE_PANEL' as chrome.runtime.ContextType],
+          })
+        ).length,
+    );
+  expect(await open()).toBe(0);
+  await page.getByRole('button', { name: /Open the DOMNote side panel/ }).click();
+  await expect.poll(open).toBe(1);
+  await ext.context.close();
+});
