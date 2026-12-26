@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { dropProfile, Loaded, newProfile } from './extension';
 
@@ -165,17 +165,13 @@ test('Go to page opens the page, shows the pin and takes a new picture', async (
 
   await ext.panel.bringToFront();
   await ext.panel.getByRole('button', { name: /N1 Bigger/ }).click();
-  const opened = ext.context.waitForEvent('page');
   await ext.panel.getByRole('button', { name: 'Go to page' }).click();
-  const fresh = await opened;
-  await ext.panel.waitForTimeout(3000);
-  // What Chrome itself says, should the tab not be where it is expected.
-  const tabs = await ext.panel.evaluate(async () =>
-    (await chrome.tabs.query({})).map((t) => `${t.url ?? '?'} ${t.status}`),
-  );
-  console.log(JSON.stringify({ tabs, pages: ext.context.pages().map((p) => p.url()) }));
-  console.log(await ext.panel.locator('main').innerText());
-  await expect(fresh).toHaveURL(`${HTML}/index.html`);
+  // Found by its address: the first "new page" the browser reports need not be this tab.
+  const url = `${HTML}/index.html`;
+  await expect
+    .poll(() => ext.context.pages().some((p) => p.url() === url), { timeout: 20_000 })
+    .toBe(true);
+  const fresh = ext.context.pages().find((p) => p.url() === url) as Page;
   await expect(fresh.getByRole('button', { name: 'Note N1, Open' })).toBeVisible();
   await ext.context.close();
 });

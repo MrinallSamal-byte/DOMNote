@@ -49,9 +49,13 @@ button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0
   width: max-content; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: center;
 }
 @media (max-width: 559px) { .toolbar .hint { display: none; } }
+@media (max-width: 419px) { .toolbar .keys .more { display: none; } }
 .toolbar .hint { color: var(--muted); font-size: 12px; padding: 0 6px; }
 .toolbar .keys { font-size: 13px; padding: 0 8px; }
 .box.adding { top: 8px; right: 8px; width: 260px; }
+.grip { cursor: move; touch-action: none; }
+/* On a narrow window the box would cover what is being tried, so it stays in the lower part. */
+@media (max-width: 700px) { .box.trying { max-height: 55vh; } }
 .box { position: fixed; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 12px; }
 .box header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .box header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

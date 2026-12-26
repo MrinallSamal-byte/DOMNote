@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixture App</title>
+<style>
+  :root { --brand: oklch(0.55 0.2 260); }
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  nav { display: flex; gap: 16px; padding: 16px; }
+  main { padding: 24px; min-height: 600px; }
+  .brand { color: var(--brand); border: 1px solid var(--brand); background: white; padding: 8px 16px; }
+  .menu { position: absolute; border: 1px solid #999; background: #fff; padding: 8px; list-style: none; margin: 4px 0; }
+  .menu button { display: block; width: 180px; padding: 8px; }
+  .wrap { position: relative; display: inline-block; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/app.html" data-route>Home</a>
+  <a href="/app.html/reports" data-route>Reports</a>
+  <span class="wrap"><button id="open">Account</button><ul class="menu" hidden><li><button id="item">Sign out of all devices</button></li></ul></span>
+</nav>
+<main id="view"><h1>Home</h1><button class="brand" id="save">Save changes</button></main>
+<script>
+  // A single-page app: links change the view and the address without loading a page.
+  for (const link of document.querySelectorAll('[data-route]')) {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      history.pushState({}, '', link.getAttribute('href'));
+      const reports = link.getAttribute('href').endsWith('reports');
+      document.getElementById('view').innerHTML = reports
+        ? '<h1>Reports</h1><button class="brand" id="export">Export all</button>'
+        : '<h1>Home</h1><button class="brand" id="save">Save changes</button>';
+    });
+  }
+  // A menu that shuts as soon as the focus leaves it.
+  const wrap = document.querySelector('.wrap');
+  const menu = wrap.querySelector('.menu');
+  document.getElementById('open').addEventListener('click', () => { menu.hidden = false; document.getElementById('item').focus(); });
+  wrap.addEventListener('focusout', (event) => { if (!wrap.contains(event.relatedTarget)) menu.hidden = true; });
+  // Shortcuts of the app itself, which swallow every key.
+  window.addEventListener('keydown', (event) => event.stopImmediatePropagation(), true);
+</script>
+</body>
+</html>

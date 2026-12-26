@@ -1419,6 +1419,7 @@ export function createOverlay() {
           ? viewportRect(first)
           : null;
     const height = Math.min(380, innerHeight - 16);
+    if (box.trying && innerWidth <= 700) return { left: 8, top: innerHeight };
     if (!rect || box.target === 'page') {
       return {
         left: Math.max(8, (innerWidth - BOX_WIDTH) / 2),
@@ -1460,7 +1461,14 @@ export function createOverlay() {
       return (
         <div class="panel toolbar" role="toolbar" aria-label="DOMNote">
           <span class="keys">
-            {held ? 'Click to note. Let go to stop.' : `Hold ${keys} to pick`}
+            {held ? (
+              'Click to note. Let go to stop.'
+            ) : (
+              <>
+                Hold {keys}
+                <span class="more"> to pick</span>
+              </>
+            )}
           </span>
           {button('Keep picking', 'Pick without holding keys', false, () => setMode('element'))}
           {button('Page', 'Note the whole page', false, openPage)}

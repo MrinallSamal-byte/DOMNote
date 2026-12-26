@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppliesTo, Kind, StyleChange } from '../core/schema';
 import { px } from './px';
 import { TryPanel, type TryProps } from './try';
@@ -73,12 +73,45 @@ export function NoteBox(props: BoxProps) {
 
   // The box grows and shrinks with what it shows, and its buttons must stay on screen.
   const frame = useRef<HTMLElement>(null);
+  // Where the user has dragged the box, when what they are looking at was under it.
+  const [moved, setMoved] = useState<{ left: number; top: number }>();
   useLayoutEffect(() => {
     const box = frame.current;
     if (!box) return;
-    const lowest = window.innerHeight - box.offsetHeight - 8;
-    box.style.top = `${Math.max(8, Math.min(props.position.top, lowest))}px`;
+    // While more is being added, the small box keeps to its corner.
+    if (props.more?.on) {
+      box.style.left = box.style.top = '';
+      return;
+    }
+    const at = moved ?? props.position;
+    const clamp = (value: number, size: number, room: number) =>
+      `${Math.max(8, Math.min(value, room - size - 8))}px`;
+    box.style.left = clamp(at.left, box.offsetWidth, window.innerWidth);
+    box.style.top = clamp(at.top, box.offsetHeight, window.innerHeight);
   });
+
+  const drag = (event: PointerEvent) => {
+    const box = frame.current;
+    if (!box || !event.isTrusted || (event.target as Element).closest('button')) return;
+    event.preventDefault();
+    const start = box.getBoundingClientRect();
+    const from = { x: event.clientX, y: event.clientY };
+    const head = event.currentTarget as HTMLElement;
+    head.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) =>
+      setMoved({
+        left: start.left + next.clientX - from.x,
+        top: start.top + next.clientY - from.y,
+      });
+    head.addEventListener('pointermove', move);
+    head.addEventListener(
+      'lostpointercapture',
+      () => head.removeEventListener('pointermove', move),
+      {
+        once: true,
+      },
+    );
+  };
 
   // Out of the way while more elements are clicked: the box would cover some of them.
   if (props.more?.on) {
@@ -100,12 +133,12 @@ export function NoteBox(props: BoxProps) {
   return (
     <section
       ref={frame}
-      class="panel box"
+      class={props.tryOn?.open ? 'panel box trying' : 'panel box'}
       style={px(props.position)}
       role="dialog"
       aria-label="New note"
     >
-      <header>
+      <header class="grip" title="Drag to move this box" onPointerDown={drag}>
         <strong>{props.title}</strong>
         {props.canStep && (
           <>
