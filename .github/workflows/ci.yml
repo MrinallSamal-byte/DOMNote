@@ -23,12 +23,13 @@ jobs:
       - name: Types, lint, unit tests, build
         run: npm run check
       - name: Get Playwright's Chromium
+        id: browser
         run: npx playwright install --with-deps chromium
       - name: Page tests
         run: npm run test:page
       - name: Extension tests
         # Run them even when a page test failed, so that one run reports both.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: npm run test:ext
       - uses: actions/upload-artifact@v7
         if: failure()

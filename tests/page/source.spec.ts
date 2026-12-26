@@ -1,9 +1,8 @@
 // Exact source lines. The expected lines are read off the fixture files by hand.
-import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { type Fake, NEXT, REACT18, VITE } from './harness';
 
-async function noteOn(fake: Fake, page: Page, click: () => Promise<void>, number: number) {
+async function noteOn(fake: Fake, click: () => Promise<void>, number: number) {
   await click();
   await fake.write(`Note ${number}`);
   await expect
@@ -19,28 +18,17 @@ test('Vite: heading, card title and Buy button', async ({ fake, page }) => {
   await fake.open(`${VITE}/`);
   const heading = await noteOn(
     fake,
-    page,
     () => page.getByRole('heading', { name: 'Choose a plan' }).click(),
     1,
   );
   expect(heading?.level).toBe('exact');
   expect(lines(heading?.rendered ? [heading.rendered] : [])).toEqual(['src/App.tsx:9']);
 
-  const title = await noteOn(
-    fake,
-    page,
-    () => page.getByRole('heading', { name: 'Pro' }).click(),
-    2,
-  );
+  const title = await noteOn(fake, () => page.getByRole('heading', { name: 'Pro' }).click(), 2);
   expect(lines(title?.rendered ? [title.rendered] : [])).toEqual(['src/components/Card.tsx:4']);
   expect(lines(title?.usedAt)[0]).toBe('src/App.tsx:12');
 
-  const buy = await noteOn(
-    fake,
-    page,
-    () => page.getByRole('button', { name: 'Buy Pro' }).click(),
-    3,
-  );
+  const buy = await noteOn(fake, () => page.getByRole('button', { name: 'Buy Pro' }).click(), 3);
   expect(lines(buy?.rendered ? [buy.rendered] : [])).toEqual(['src/components/BuyButton.tsx:6']);
   expect(lines(buy?.usedAt)[0]).toBe('src/App.tsx:13');
   // The chain of owners: <BuyButton> is written in App, so Card only wraps it.
@@ -51,37 +39,21 @@ test('Next.js: heading, card title, Buy button and next/link', async ({ fake, pa
   await fake.open(`${NEXT}/`);
   const heading = await noteOn(
     fake,
-    page,
     () => page.getByRole('heading', { name: 'Choose a plan' }).click(),
     1,
   );
   expect(heading?.level).toBe('exact');
   expect(lines(heading?.rendered ? [heading.rendered] : [])).toEqual(['src/app/page.tsx:10']);
 
-  const title = await noteOn(
-    fake,
-    page,
-    () => page.getByRole('heading', { name: 'Pro' }).click(),
-    2,
-  );
+  const title = await noteOn(fake, () => page.getByRole('heading', { name: 'Pro' }).click(), 2);
   expect(lines(title?.rendered ? [title.rendered] : [])).toEqual(['src/components/Card.tsx:4']);
   expect(lines(title?.usedAt)[0]).toBe('src/app/page.tsx:13');
 
-  const buy = await noteOn(
-    fake,
-    page,
-    () => page.getByRole('button', { name: 'Buy Pro' }).click(),
-    3,
-  );
+  const buy = await noteOn(fake, () => page.getByRole('button', { name: 'Buy Pro' }).click(), 3);
   expect(lines(buy?.rendered ? [buy.rendered] : [])).toEqual(['src/components/BuyButton.tsx:7']);
   expect(lines(buy?.usedAt)[0]).toBe('src/app/page.tsx:14');
 
-  const link = await noteOn(
-    fake,
-    page,
-    () => page.getByRole('link', { name: 'About us' }).click(),
-    4,
-  );
+  const link = await noteOn(fake, () => page.getByRole('link', { name: 'About us' }).click(), 4);
   expect(link?.rendered).toBeUndefined();
   expect(lines(link?.usedAt)[0]).toBe('src/app/page.tsx:18');
   expect(page.url()).toBe(`${NEXT}/`);
@@ -94,7 +66,6 @@ test('React 18: the line React recorded', async ({ fake, page }) => {
   await fake.open(`${REACT18}/`);
   const button = await noteOn(
     fake,
-    page,
     () => page.getByRole('button', { name: 'Say hello' }).click(),
     1,
   );
@@ -109,7 +80,6 @@ test('a failing Next.js endpoint falls back to clues', async ({ fake, page }) =>
   await fake.open(`${NEXT}/`);
   const heading = await noteOn(
     fake,
-    page,
     () => page.getByRole('heading', { name: 'Choose a plan' }).click(),
     1,
   );

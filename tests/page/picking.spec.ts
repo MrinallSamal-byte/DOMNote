@@ -291,12 +291,18 @@ test('a doubtful pin asks, and "pick again" moves it', async ({ fake, page }) =>
   expect(await fake.notes()).toHaveLength(1);
 });
 
-test('notes from localhost show on the live address of the same project', async ({ fake, page }) => {
+test('notes from localhost show on the live address of the same project', async ({
+  fake,
+  page,
+}) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator(`${pro} .buy`).click();
   await fake.write('Bigger.');
   const [project] = await fake.projects();
-  await fake.store.updateProject(project?.id ?? '', (p) => ({ ...p, origins: [...p.origins, 'http://live.example'] }));
+  await fake.store.updateProject(project?.id ?? '', (p) => ({
+    ...p,
+    origins: [...p.origins, 'http://live.example'],
+  }));
   await page.route('http://live.example/**', async (route) => {
     const url = route.request().url().replace('http://live.example', 'http://127.0.0.1:4100');
     await route.fulfill({ response: await route.fetch({ url }) });
