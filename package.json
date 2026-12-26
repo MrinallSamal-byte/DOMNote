@@ -1,6 +1,6 @@
 {
   "name": "domnote",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Point at anything on your website, write what should change, and hand every note to your AI coding agent in one go.",
   "type": "module",
