@@ -11,8 +11,8 @@ export const KIND_HINTS: Record<Kind, string> = {
 };
 
 export const KIND_PLACEHOLDER: Record<Kind, string> = {
-  change: 'What should change here?',
-  fix: 'What is going wrong here?',
+  change: 'What should change?',
+  fix: 'What is going wrong?',
   ask: 'What do you want to know?',
 };
 

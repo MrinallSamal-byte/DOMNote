@@ -1,14 +1,12 @@
-import { isForNextBrief } from '../core/status';
 import { Icon } from '../ui/icons';
-import { Logo } from '../ui/logo';
 import { BriefView } from './brief';
 import { NoteView } from './note';
 import { NotesView, PageBoxForm } from './notes';
-import { ResultsView } from './results';
-import { ReviewView, TO_REVIEW } from './review';
+import { ResultsView, TO_REVIEW } from './results';
+import { ReviewView } from './review';
 import { SettingsView } from './settings';
 import { FirstRun } from './start';
-import { choose, data, message, say, show, toast, type View, view } from './state';
+import { choose, data, message, say, show, toast, view } from './state';
 import { ThisPage } from './stay';
 
 function Screen() {
@@ -22,8 +20,9 @@ function Screen() {
     case 'brief':
       return (
         <BriefView
-          key={`${project.id}${current.only ?? ''}`}
-          {...(current.only ? { only: current.only } : {})}
+          key={project.id}
+          {...(current.pictures ? { pictures: true } : {})}
+          {...(current.briefId ? { briefId: current.briefId } : {})}
         />
       );
     case 'results':
@@ -38,13 +37,6 @@ function Screen() {
       return <NotesView key={project.id} />;
   }
 }
-
-/** The three steps of the work, left to right. */
-const TABS: { view: 'notes' | 'brief' | 'results'; text: string; at: View['name'][] }[] = [
-  { view: 'notes', text: 'Notes', at: ['notes', 'note'] },
-  { view: 'brief', text: 'Brief', at: ['brief'] },
-  { view: 'results', text: 'Check', at: ['results', 'review'] },
-];
 
 function Toast() {
   const now = toast.value;
@@ -62,7 +54,6 @@ function Toast() {
             void undo().catch(() => say('That could not be undone.'));
           }}
         >
-          <Icon name="undo" />
           Undo
         </button>
       )}
@@ -71,70 +62,57 @@ function Toast() {
 }
 
 export function App() {
-  const { projects, project, notes, broken, loaded } = data.value;
+  const { projects, project, notes, briefs, broken, loaded } = data.value;
   const current = view.value.name;
   if (!loaded && !message.value) return null;
-  const counts = {
-    notes: notes.length,
-    brief: notes.filter(isForNextBrief).length,
-    results: notes.filter((n) => TO_REVIEW.includes(n.status) || n.status === 'missed').length,
-  };
+  const checking = ['results', 'review'].includes(current);
+  const toReview = notes.filter((n) => TO_REVIEW.includes(n.status)).length;
+  const tab = (name: 'notes' | 'results', text: string, here: boolean, number = 0) => (
+    <button type="button" aria-current={here ? 'page' : undefined} onClick={() => show({ name })}>
+      {text}
+      {number > 0 && <span>{number}</span>}
+    </button>
+  );
   return (
     <>
       <header class="top">
-        <div class="bar">
-          <Logo size={22} />
-          <div class="name">
-            {projects.length > 1 ? (
-              <select
-                aria-label="Project"
-                value={project?.id}
-                onChange={(e) => choose(e.currentTarget.value)}
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <h1>{project?.name ?? 'DOMNote'}</h1>
-            )}
-          </div>
-          <button
-            type="button"
-            class="btn quiet square"
-            aria-label="Settings"
-            title="Settings"
-            aria-pressed={current === 'settings'}
-            onClick={() => show({ name: current === 'settings' ? 'notes' : 'settings' })}
-          >
-            <Icon name="settings" />
-          </button>
-        </div>
-        {project && (
-          <nav class="tabs" aria-label="Steps">
-            {TABS.map((tab) => (
-              <button
-                key={tab.view}
-                type="button"
-                aria-current={tab.at.includes(current) ? 'page' : undefined}
-                onClick={() => show({ name: tab.view })}
-              >
-                {tab.text}
-                {counts[tab.view] > 0 && (
-                  <span class={`count ${tab.view === 'results' ? 'hot' : ''}`}>
-                    {counts[tab.view]}
-                  </span>
-                )}
-              </button>
-            ))}
+        {/* There is nothing to check before something has gone out. */}
+        {project && briefs.length > 0 ? (
+          <nav aria-label="Steps">
+            {tab('notes', 'Notes', ['notes', 'note', 'brief'].includes(current))}
+            {tab('results', 'Results', checking, toReview)}
           </nav>
+        ) : (
+          <h1>{project ? 'Notes' : 'DOMNote'}</h1>
         )}
+        {projects.length > 1 && (
+          <select
+            class="plain"
+            aria-label="Project"
+            value={project?.id}
+            onChange={(e) => choose(e.currentTarget.value)}
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          class="btn quiet square"
+          aria-label="Settings"
+          title="Settings"
+          aria-pressed={current === 'settings'}
+          onClick={() => show({ name: current === 'settings' ? 'notes' : 'settings' })}
+        >
+          <Icon name="settings" />
+        </button>
       </header>
       <main>
         {broken > 0 && (
-          <p class="say bad" role="alert">
+          <p class="say" role="alert">
             {broken} {broken === 1 ? 'note' : 'notes'} could not be read and{' '}
             {broken === 1 ? 'is' : 'are'} not listed.
           </p>

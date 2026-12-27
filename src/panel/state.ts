@@ -16,8 +16,7 @@ import { openStore, type Store } from '../store/db';
 export type View =
   | { name: 'notes' }
   | { name: 'note'; id: string }
-  /** `only` starts with one note chosen instead of all that are waiting. */
-  | { name: 'brief'; only?: string }
+  | { name: 'brief'; pictures?: boolean; briefId?: string }
   | { name: 'results'; briefId?: string }
   | { name: 'review'; briefId?: string }
   | { name: 'settings' };

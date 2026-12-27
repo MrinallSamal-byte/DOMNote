@@ -1,10 +1,9 @@
 // Draws the icon into public/icon: node scripts/make-icons.mjs
-// Two number tabs, one red and one blue, as in src/ui/logo.tsx and on the pins.
+// One tab with a square corner, as in src/ui/logo.tsx and on the pins.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
-const RED = [226, 69, 47];
-const BLUE = [31, 85, 217];
+const BLUE = [43, 98, 227];
 const WHITE = [255, 255, 255];
 
 /** How far a point is outside a box whose bottom left corner is square. Less than 0 is inside. */
@@ -23,16 +22,12 @@ const stroke = (x, y, from, to, at, width) =>
 
 /** The colour at a point of a square of 32 by 32, or null for outside. */
 function colourAt(x, y, small) {
-  const front = tab(x, y, 1.5, 8, 22, 5);
-  if (front <= -1.2 || (front <= 0 && small)) {
-    // Two lines of writing. In the smallest size there is room for one.
-    const line = small
-      ? stroke(x, y, 7.5, 17.5, 19, 4)
-      : stroke(x, y, 7.5, 17.5, 16, 2.8) || stroke(x, y, 7.5, 14, 21.5, 2.8);
-    return line ? WHITE : BLUE;
-  }
-  if (front <= (small ? 2 : 1.2)) return WHITE;
-  return tab(x, y, 9, 2, 21, 5) <= 0 ? RED : null;
+  // The smallest size uses the whole square, and has room for heavier lines only.
+  if (tab(x, y, small ? 1 : 2, small ? 1 : 2, small ? 30 : 28, 8) > 0) return null;
+  const line = small
+    ? stroke(x, y, 9, 23, 12, 4) || stroke(x, y, 9, 17, 20, 4)
+    : stroke(x, y, 10, 22, 12.5, 2.8) || stroke(x, y, 10, 17, 19.5, 2.8);
+  return line ? WHITE : BLUE;
 }
 
 function chunk(type, data) {

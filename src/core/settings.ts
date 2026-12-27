@@ -16,12 +16,19 @@ export const DOCK_PLACES = [
 ] as const;
 export type Dock = (typeof DOCK_PLACES)[number];
 
+/**
+ * The guide on the page. It shows by itself until the first note, or `again` when asked for;
+ * `last` is its hint after a note, and `done` is finished or skipped.
+ */
+export const GUIDE = ['new', 'again', 'last', 'done'] as const;
+
 export const settingsSchema = z.object({
   /** Picking is on while these are held down. */
   hold: z.enum(HOLD_KEYS).catch('alt+shift'),
   /** For those who cannot hold keys: picking stays on until Done is pressed. */
   keepPicking: z.boolean().catch(false),
   dock: z.enum(DOCK_PLACES).catch('bottom middle'),
+  guide: z.enum(GUIDE).catch('new'),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -46,7 +53,7 @@ export function isHolding(hold: HoldKeys, keys: Modifiers): boolean {
 }
 
 /** The keys one by one, as they are printed on the keyboard. */
-export function holdNames(hold: HoldKeys, mac: boolean): string[] {
+function holdNames(hold: HoldKeys, mac: boolean): string[] {
   const names = { alt: mac ? 'Option' : 'Alt', shift: 'Shift', ctrl: 'Ctrl' };
   return hold.split('+').map((key) => names[key as keyof typeof names]);
 }

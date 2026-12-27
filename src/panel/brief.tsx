@@ -1,325 +1,146 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
-import { type BriefPart, buildBriefs, findOverlaps, label, screenshotName } from '../core/brief';
-import type { Note, Project } from '../core/schema';
+// Choosing what goes out, for when it is not simply everything: some of the notes, or the
+// pictures as well.
+
+import { useMemo, useState } from 'preact/hooks';
+import { findOverlaps, label } from '../core/brief';
+import type { Note } from '../core/schema';
 import { isForNextBrief } from '../core/status';
 import { Icon } from '../ui/icons';
-import { aboutText, Badge, Picture, remarkOf, Tab, Thumb } from './common';
-import { briefPackage, download, slug } from './files';
-import { data, getStore, message, reload, show } from './state';
+import { aboutText, Back, Picture, remarkOf, Standing } from './common';
+import { buildParts, copyNotes, count, picturedText, saveAgain, saveNotes } from './hand';
+import { data } from './state';
 
-function build(
-  project: Project,
-  notes: Note[],
-  leftOut: Set<string>,
-  mode: 'clipboard' | 'package',
-  sequence: number,
-) {
-  const screenshots = new Map(
-    notes.filter((n) => n.imageId && !leftOut.has(n.id)).map((n) => [n.id, screenshotName(n)]),
+/** Two remarks on one thing may contradict each other, and only their writer knows. */
+export function Overlaps({ notes }: { notes: Note[] }) {
+  const overlaps = findOverlaps(notes);
+  if (!overlaps.length) return null;
+  return (
+    <p class="small" role="note">
+      {overlaps.map((group) => group.map(label).join(' and ')).join(', ')}{' '}
+      {overlaps.length === 1 ? 'are' : 'are each'} about the same part. Do they fit together?
+    </p>
   );
-  return buildBriefs({ project, notes, sequence, mode, screenshots });
 }
 
-export function BriefView({ only }: { only?: string }) {
-  const { project, notes } = data.value;
+/** With `briefId` it is about one that has gone out, and only its pictures are chosen. */
+export function BriefView(props: { pictures?: boolean; briefId?: string }) {
+  const { project, notes, briefs } = data.value;
+  const sent = briefs.find((b) => b.id === props.briefId);
   const [picked, setPicked] = useState(
-    () => new Set(notes.filter(only ? (n) => n.id === only : isForNextBrief).map((n) => n.id)),
+    () => new Set(sent?.noteIds ?? notes.filter(isForNextBrief).map((n) => n.id)),
   );
   const [leftOut, setLeftOut] = useState(new Set<string>());
-  /** Set once handed over: the same brief is then copied or saved again. */
-  const [sent, setSent] = useState<{ sequence: number; notes: Note[] }>();
-  const [done, setDone] = useState('');
+  const [pictures, setPictures] = useState(!!props.pictures);
   const [busy, setBusy] = useState(false);
-  const [looking, setLooking] = useState<Note>();
-  const look = useRef<HTMLDivElement>(null);
 
-  const chosen = sent?.notes ?? notes.filter((n) => picked.has(n.id));
+  const chosen = notes.filter((n) => picked.has(n.id));
   // Accepted and waiting notes cannot go out again from here.
-  const choosable = notes.filter((n) => ['open', 'reopened', 'sent'].includes(n.status));
-  const sequence = sent?.sequence ?? project?.nextBrief ?? 1;
-  const preview = useMemo(() => {
-    if (!project || !chosen.length) return { parts: [] as BriefPart[], error: '' };
+  const choosable = sent
+    ? chosen.filter((n) => n.imageId)
+    : notes.filter((n) => ['open', 'reopened', 'sent'].includes(n.status));
+  const text = useMemo(() => {
+    if (!project || !chosen.length) return { parts: [], error: '' };
+    if (sent) return { parts: [{ ...sent, text: picturedText(sent, chosen, leftOut) }], error: '' };
     try {
-      return { parts: build(project, chosen, leftOut, 'clipboard', sequence), error: '' };
-    } catch (error) {
       return {
-        parts: [] as BriefPart[],
-        error: error instanceof Error ? error.message : 'No brief.',
+        parts: buildParts(project, chosen, pictures ? 'package' : 'clipboard', leftOut),
+        error: '',
       };
+    } catch (error) {
+      return { parts: [], error: error instanceof Error ? error.message : 'No brief.' };
     }
-  }, [
-    project?.name,
-    project?.key,
-    chosen.map((n) => `${n.id}${n.updatedAt}`).join(),
-    leftOut,
-    sequence,
-  ]);
-
-  if (!project) return null;
-  const overlaps = findOverlaps(chosen);
+  }, [project, chosen.map((n) => `${n.id}${n.updatedAt}`).join(), leftOut, pictures]);
 
   const toggle = (set: Set<string>, id: string, keep: (next: Set<string>) => void) => {
     const next = new Set(set);
     if (!next.delete(id)) next.add(id);
     keep(next);
-    setSent(undefined);
-    setDone('');
   };
-
-  /** Marks the notes as sent, once, after the text has safely left. */
-  const commit = async (parts: BriefPart[]) => {
-    if (sent) return true;
-    const ok = await getStore().commitBriefs(project.id, sequence, parts);
-    if (ok) setSent({ sequence, notes: chosen });
-    else await reload();
-    return ok;
-  };
-
-  const run = async (work: () => Promise<void>) => {
+  const go = async () => {
     setBusy(true);
-    message.value = '';
-    try {
-      await work();
-    } catch (error) {
-      message.value = error instanceof Error ? error.message : 'That did not work.';
-    }
+    if (sent) await saveAgain(sent, chosen, leftOut);
+    else await (pictures ? saveNotes(chosen, leftOut) : copyNotes(chosen));
     setBusy(false);
   };
 
-  const copy = (index: number) =>
-    run(async () => {
-      const parts = build(project, chosen, leftOut, 'clipboard', sequence);
-      const part = parts[index];
-      if (!part) return;
-      await navigator.clipboard.writeText(part.text);
-      if (!(await commit(parts))) {
-        throw new Error('Another brief was made meanwhile. Press copy again.');
-      }
-      setDone(
-        parts.length > 1
-          ? `Copied brief ${index + 1} of ${parts.length}, ${part.id}.`
-          : `Copied. ${part.id} is ready to paste.`,
-      );
-    });
-
-  const save = () =>
-    run(async () => {
-      const parts = build(project, chosen, leftOut, 'package', sequence);
-      const images = new Map<string, ArrayBuffer>();
-      for (const note of chosen) {
-        if (!note.imageId || leftOut.has(note.id)) continue;
-        const image = await getStore().getImage(note.imageId);
-        if (image) images.set(note.id, image.bytes);
-      }
-      const zips = parts.map((part) => ({
-        name: `domnote-${slug(project.name)}-${part.id}.zip`,
-        bytes: briefPackage(
-          part,
-          chosen.filter((n) => part.noteIds.includes(n.id)),
-          images,
-        ),
-      }));
-      if (!(await commit(parts))) {
-        throw new Error('Another brief was made meanwhile. Press save again.');
-      }
-      for (const zip of zips) download(zip.bytes, zip.name, 'application/zip');
-      setDone(
-        `Saved ${zips.length === 1 ? 'the package' : `${zips.length} packages`} to your downloads.`,
-      );
-    });
-
-  const pictured = chosen.filter((n) => n.imageId);
-  const waiting = notes.filter(isForNextBrief);
-  if (!choosable.length && !sent) {
-    return (
-      <div class="empty">
-        <strong>Nothing to send</strong>
-        <span>
-          {notes.length
-            ? 'Every note has been sent and answered. New and reopened notes show up here.'
-            : 'Write a note first. It then shows up here.'}
-        </span>
-      </div>
-    );
-  }
-
-  const saveButton = (
-    <button
-      type="button"
-      class="btn"
-      title="A zip with the brief and the pictures"
-      disabled={busy || !preview.parts.length}
-      onClick={() => void save()}
-    >
-      <Icon name="save" />
-      Save package
-    </button>
-  );
-  const pictures = pictured.length > 0 && (
-    <>
-      <p class="small">
-        Copying sends words only. The package has the pictures too, so look at each one first.
-      </p>
-      <div class="pics">
-        {pictured.map((note) => {
-          const out = leftOut.has(note.id);
-          return (
-            <div key={note.id} class={out ? 'pic out' : 'pic'}>
-              <button
-                type="button"
-                class="open"
-                aria-label={`Look at the picture for ${label(note)}`}
-                onClick={() => {
-                  setLooking(looking?.id === note.id ? undefined : note);
-                  requestAnimationFrame(() => look.current?.scrollIntoView({ block: 'nearest' }));
-                }}
-              >
-                <Thumb id={note.imageId} />
-              </button>
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label={`Send the picture for ${label(note)}`}
-                  checked={!out}
-                  onChange={() => toggle(leftOut, note.id, setLeftOut)}
-                />
-                {label(note)}
-              </label>
-            </div>
-          );
-        })}
-      </div>
-      {looking && (
-        <div ref={look}>
-          <Picture id={looking.imageId} alt={`Picture for ${label(looking)}`} />
-        </div>
-      )}
-    </>
-  );
-
   return (
     <>
-      {sent ? (
-        <>
-          <p class="say good" role="status">
-            {done}
-          </p>
-          <ol class="steps">
-            <li class="done">
-              <span>
-                The brief holds {sent.notes.length} {sent.notes.length === 1 ? 'note' : 'notes'},
-                and asks the AI to answer for each one.
-              </span>
-            </li>
-            <li>
-              <span>
-                Paste it into the AI that has your code, such as Claude Code, Cursor or Codex, and
-                let it work.
-              </span>
-            </li>
-            <li>
-              <span>
-                Copy its whole answer and paste it under Check. DOMNote shows what was done and what
-                was missed.
-              </span>
-            </li>
-          </ol>
-        </>
-      ) : (
-        <>
-          <div class="lines">
-            <h2>Make brief</h2>
-            <p class="muted">
-              One text with everything the AI needs: your words, where each part is in the code or
-              how to find it, and a checklist to answer.
-            </p>
-          </div>
-          {choosable.length > waiting.length && waiting.length > 0 && (
-            <p class="small">Notes sent before are not ticked. Tick one to send it again.</p>
-          )}
-          <div class="list">
-            {choosable.map((note) => (
-              <label key={note.id} class="pickrow">
+      {sent ? <Back to={{ name: 'results', briefId: sent.id }} text="Results" /> : <Back />}
+      <h2>{sent ? 'Choose the pictures' : 'Choose what to send'}</h2>
+      {!sent && (
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={pictures}
+            onChange={(e) => setPictures(e.currentTarget.checked)}
+          />
+          With pictures, as a zip file
+        </label>
+      )}
+      <div class="list">
+        {choosable.map((note) => (
+          <div key={note.id} class="pickrow">
+            {sent ? (
+              <p>{remarkOf(note)}</p>
+            ) : (
+              <label class="check">
                 <input
                   type="checkbox"
                   aria-label={`${label(note)} ${remarkOf(note)}`}
                   checked={picked.has(note.id)}
                   onChange={() => toggle(picked, note.id, setPicked)}
                 />
-                <Tab note={note} />
                 <span class="what">
                   <span class="remark">{remarkOf(note)}</span>
-                  <span class="sub one">{aboutText(note)}</span>
-                  {note.status !== 'open' && <Badge note={note} />}
+                  <span class="sub">
+                    <Standing note={note} />
+                    {aboutText(note)}
+                  </span>
                 </span>
               </label>
-            ))}
+            )}
+            {/* What a picture shows is easily forgotten, so each is seen before it leaves. */}
+            {pictures && note.imageId && picked.has(note.id) && (
+              <div class={leftOut.has(note.id) ? 'pic out' : 'pic'}>
+                <Picture id={note.imageId} alt={`Picture for ${label(note)}`} />
+                <label class="check small">
+                  <input
+                    type="checkbox"
+                    aria-label={`Send the picture for ${label(note)}`}
+                    checked={!leftOut.has(note.id)}
+                    onChange={() => toggle(leftOut, note.id, setLeftOut)}
+                  />
+                  Send this picture
+                </label>
+              </div>
+            )}
           </div>
-        </>
-      )}
-      {overlaps.length > 0 && !sent && (
-        <div class="say" role="status">
-          <strong>Do these fit together?</strong>
-          {overlaps.map((group) => (
-            <p key={group.map((n) => n.id).join()}>
-              {group.map(label).join(' and ')} are on the same element.
-            </p>
-          ))}
-        </div>
-      )}
-      {pictures && !sent && (
-        <section class="page">
-          <header>
-            <h3>Pictures for the package</h3>
-          </header>
-          {pictures}
-        </section>
-      )}
-      {pictures && sent && (
-        <details>
-          <summary>Send the pictures too</summary>
-          <div class="page">
-            {pictures}
-            {saveButton}
-          </div>
-        </details>
-      )}
-      {preview.error && (
-        <p class="say bad" role="alert">
-          {preview.error}
+        ))}
+      </div>
+      {!sent && <Overlaps notes={chosen} />}
+      {text.error && (
+        <p class="say" role="alert">
+          {text.error}
         </p>
       )}
-      {preview.parts.map((part) => (
-        <details key={part.id}>
-          <summary>
-            Preview {part.id} · {part.noteIds.length} {part.noteIds.length === 1 ? 'note' : 'notes'}
-          </summary>
-          <pre>{part.text}</pre>
+      {text.parts.length > 0 && (
+        <details>
+          <summary>Read the text first</summary>
+          {text.parts.map((part) => (
+            <pre key={part.id}>{part.text}</pre>
+          ))}
         </details>
-      ))}
+      )}
       <div class="foot">
-        {sent && (
-          <button type="button" class="btn main" onClick={() => show({ name: 'results' })}>
-            Paste the reply
-          </button>
-        )}
-        {preview.parts.map((part, i) => (
-          <button
-            key={part.id}
-            type="button"
-            class={sent ? 'btn' : 'btn main'}
-            disabled={busy}
-            onClick={() => void copy(i)}
-          >
-            <Icon name="copy" />
-            {preview.parts.length === 1
-              ? sent
-                ? 'Copy again'
-                : 'Copy for AI'
-              : `Copy brief ${i + 1} of ${preview.parts.length}`}
-          </button>
-        ))}
-        {(!sent || !pictures) && saveButton}
+        <button
+          type="button"
+          class="btn main"
+          disabled={busy || !text.parts.length}
+          onClick={() => void go()}
+        >
+          <Icon name={pictures ? 'save' : 'copy'} />
+          {pictures ? `Save ${count(chosen.length)}` : `Copy ${count(chosen.length)} for AI`}
+        </button>
       </div>
     </>
   );

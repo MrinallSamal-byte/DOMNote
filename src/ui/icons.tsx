@@ -5,6 +5,8 @@ const PATHS = {
   pick: 'M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M8 5.75v4.5M5.75 8h4.5',
   page: 'M4 2.5h5.5L12.5 5.5v8h-8.5zM9.25 2.75V5.75h3M6 8.5h4.5M6 11h3',
   close: 'M4 4l8 8M12 4l-8 8',
+  down: 'M4.5 6.5L8 10l3.5-3.5',
+  dots: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   back: 'M9.75 3.5L5.25 8l4.5 4.5',
   next: 'M6.25 3.5l4.5 4.5-4.5 4.5',
   settings: 'M2.5 5h6M12 5h1.5M2.5 11h1.5M7.5 11h6M10.25 3.25v3.5M5.75 9.25v3.5',
@@ -38,7 +40,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.5"
+      stroke-width={name === 'dots' ? 2.4 : 1.4}
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"

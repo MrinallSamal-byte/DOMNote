@@ -239,6 +239,23 @@ function aboutCell(note: Note): string {
   return inline(first?.label ?? 'Element');
 }
 
+const ON_REQUEST = '- **Screenshot:** available on request';
+
+/** The same brief for a package: its lines name the pictures that go along. */
+export function withPictures(text: string, screenshots: ReadonlyMap<number, string>): string {
+  let number = 0;
+  return text
+    .split('\n')
+    .map((line) => {
+      // What people wrote is quoted, so no remark can look like a heading.
+      const heading = /^### N(\d+) · /.exec(line);
+      if (heading) number = Number(heading[1]);
+      const shot = line === ON_REQUEST && screenshots.get(number);
+      return shot ? `- **Screenshot:** ${shot}` : line;
+    })
+    .join('\n');
+}
+
 function section(note: Note, input: BriefInput, trim: Trim): string {
   const out = [`### ${label(note)} · ${KIND[note.kind]} · ${pagePhrase(note)}`, ''];
   out.push('**What I want**', '', quote(whatIWant(note)), '');
@@ -264,7 +281,7 @@ function section(note: Note, input: BriefInput, trim: Trim): string {
   }
   const shot = input.screenshots.get(note.id);
   if (shot) {
-    details.push(`- **Screenshot:** ${input.mode === 'package' ? shot : 'available on request'}`);
+    details.push(input.mode === 'package' ? `- **Screenshot:** ${shot}` : ON_REQUEST);
   }
   details.push(...followUpLines(note));
   out.push(...details, '');

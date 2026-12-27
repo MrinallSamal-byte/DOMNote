@@ -1,10 +1,10 @@
-// The small bar DOMNote keeps on the page. It says how picking is switched on, turns solid
-// while it is on, and can be dragged to any edge when it is in the way.
+// The one thing DOMNote keeps on the page. It says how picking works until there is a first
+// note, and is only a small tab from then on. It can be dragged to any edge.
 
 import { useRef } from 'preact/hooks';
 import type { Dock as Place } from '../core/settings';
-import { Icon } from '../ui/icons';
 import { Logo } from '../ui/logo';
+import { Menu } from '../ui/menu';
 import type { PickMode } from './picker';
 
 export type DockProps = {
@@ -14,10 +14,14 @@ export type DockProps = {
   held: boolean;
   frozen: boolean;
   repin: boolean;
-  /** The names of the keys, one by one. */
-  keys: string[];
+  /** The keys, as one name: Alt+Shift. */
+  keys: string;
   /** Notes on this page. */
   count: number;
+  /** There has been a note already, so nobody needs to be told how. */
+  learned: boolean;
+  /** The guide says what to do, so the bar does not say it again. */
+  guiding: boolean;
   move: (place: Place) => void;
   setMode: (mode: PickMode) => void;
   page: () => void;
@@ -30,11 +34,13 @@ const human = (act: () => void) => (event: Event) => {
   if (event.isTrusted) act();
 };
 
-const MODES: [PickMode, string, string][] = [
-  ['element', 'Part', 'Note one part of the page (E)'],
-  ['text', 'Words', 'Note some words: select them (T)'],
-  ['area', 'Area', 'Note an area: drag over it (A)'],
-];
+/** What the mouse does now, in as few words as will do. */
+const DOES: Record<PickMode, string> = {
+  idle: '',
+  element: 'Click a part to note it',
+  text: 'Select the words to note',
+  area: 'Drag over an area to note it',
+};
 
 export function Dock(props: DockProps) {
   const bar = useRef<HTMLDivElement>(null);
@@ -47,7 +53,6 @@ export function Dock(props: DockProps) {
     const from = { x: event.clientX, y: event.clientY };
     const box = node.getBoundingClientRect();
     const head = event.currentTarget as HTMLElement;
-    const base = getComputedStyle(node).transform;
     dragged.current = false;
     head.setPointerCapture(event.pointerId);
     const move = (next: PointerEvent) => {
@@ -55,7 +60,7 @@ export function Dock(props: DockProps) {
       const dy = next.clientY - from.y;
       if (!dragged.current && Math.hypot(dx, dy) < 6) return;
       dragged.current = true;
-      node.style.transform = `translate(${dx}px, ${dy}px) ${base === 'none' ? '' : base}`;
+      node.style.transform = `translate(${dx}px, ${dy}px)`;
     };
     const drop = (next: PointerEvent) => {
       head.removeEventListener('pointermove', move);
@@ -70,43 +75,34 @@ export function Dock(props: DockProps) {
     head.addEventListener('pointerup', drop, { once: true });
   };
 
-  const on = props.held || props.mode !== 'idle' || props.repin;
-  const button = (
-    icon: Parameters<typeof Icon>[0]['name'],
-    name: string,
-    title: string,
-    act: () => void,
-    extra = '',
-  ) => (
-    <button
-      type="button"
-      class={`btn square ${extra}`}
-      title={title}
-      aria-label={name}
-      onClick={human(act)}
-    >
-      <Icon name={icon} />
-    </button>
+  const { mode, held, repin, keys, count } = props;
+  const how = `Hold ${keys} and click a part of the page.`;
+  const hint = repin ? (
+    'Click where the note belongs'
+  ) : held ? (
+    props.guiding ? null : (
+      DOES.element
+    )
+  ) : mode !== 'idle' ? (
+    DOES[mode]
+  ) : props.learned || props.guiding ? null : (
+    <>
+      Hold <b>{keys}</b> and click
+    </>
   );
-  const unfreeze = props.frozen && (
-    <button type="button" class="btn" onClick={human(props.unfreeze)}>
-      <Icon name="play" />
-      Unfreeze
+  const text = (words: string, act: () => void) => (
+    <button type="button" class="btn" onClick={human(act)}>
+      {words}
     </button>
   );
 
   return (
-    <div
-      ref={bar}
-      class={`panel dock ${props.place} ${on ? 'on' : ''}`}
-      role="toolbar"
-      aria-label="DOMNote"
-    >
+    <div ref={bar} class={`panel dock ${props.place}`} role="toolbar" aria-label="DOMNote">
       <button
         type="button"
         class="home"
-        title="Open the side panel. Drag to move this bar."
-        aria-label={`Open the DOMNote side panel, ${props.count} ${props.count === 1 ? 'note' : 'notes'} on this page`}
+        title={`${how} Press here for your notes.`}
+        aria-label={`Open the DOMNote side panel, ${count} ${count === 1 ? 'note' : 'notes'} on this page`}
         onPointerDown={drag}
         onClick={human(() => {
           if (!dragged.current) props.openPanel();
@@ -114,70 +110,24 @@ export function Dock(props: DockProps) {
         })}
       >
         <Logo />
-        {props.count > 0 && props.count}
+        {count > 0 && count}
       </button>
-      {props.repin ? (
-        <span class="hold">Click where the note belongs</span>
-      ) : props.mode === 'idle' ? (
-        <>
-          <span class="hold">
-            {props.held ? (
-              <span>
-                Click to note<span class="extra">, or drag for an area. Let go to stop.</span>
-              </span>
-            ) : (
-              <>
-                <span class="extra">Hold</span>
-                {props.keys.map((key) => (
-                  <kbd key={key}>{key}</kbd>
-                ))}
-                <span>
-                  <span class="extra">and </span>click
-                </span>
-              </>
-            )}
-          </span>
-          <span class="sep" />
-          {unfreeze}
-          {!props.held && (
-            <>
-              {button('pick', 'Keep picking', 'Keep picking without holding keys', () =>
-                props.setMode('element'),
-              )}
-              {button('page', 'Note the whole page', 'Note the whole page', props.page)}
-            </>
+      {hint && <span class="hint">{hint}</span>}
+      {props.frozen && text('Unfreeze', props.unfreeze)}
+      {repin || mode !== 'idle'
+        ? text(repin ? 'Cancel' : 'Done', () => props.setMode('idle'))
+        : !held && (
+            <Menu
+              name="More"
+              caption={how}
+              items={[
+                { text: 'Pick without holding keys', act: () => props.setMode('element') },
+                { text: 'Note the whole page', act: props.page },
+                'line',
+                { text: 'Hide on this page', act: props.hide },
+              ]}
+            />
           )}
-          {button('close', 'Hide DOMNote on this page', 'Hide DOMNote on this page', props.hide)}
-        </>
-      ) : (
-        <>
-          {MODES.map(([mode, text, title]) => (
-            <button
-              key={mode}
-              type="button"
-              class="btn"
-              title={title}
-              aria-pressed={props.mode === mode}
-              onClick={human(() => props.setMode(mode))}
-            >
-              {text}
-            </button>
-          ))}
-          {button('page', 'Note the whole page', 'Note the whole page (P)', props.page, 'extra')}
-          <span class="sep" />
-          {unfreeze}
-        </>
-      )}
-      {(props.mode !== 'idle' || props.repin) && (
-        <button
-          type="button"
-          class="btn"
-          title="Stop picking (Esc)"
-          onClick={human(() => props.setMode('idle'))}
-        >
-          Done
-        </button>
-      )}
     </div>
   );
 }

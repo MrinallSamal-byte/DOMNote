@@ -6,7 +6,8 @@ import { px } from './px';
 
 export type Outline = { x: number; y: number; width: number; height: number; kind: string };
 
-export type Tag = { label: string; more: string[]; at: Outline };
+/** `more` is the component that wrote it, where that is known. */
+export type Tag = { label: string; more: string; at: Outline };
 
 const TAG_HEIGHT = 24;
 
@@ -40,9 +41,7 @@ export function Marks({ outlines, tag }: { outlines: Outline[]; tag: Tag | null 
       {tag && name && (
         <div class="tag" style={tagPlace(tag.at)}>
           <b>{name.name}</b>
-          {[name.kind, ...tag.more].filter(Boolean).map((part) => (
-            <span key={part}>{part}</span>
-          ))}
+          {(tag.more || name.kind) && <span>{tag.more || name.kind}</span>}
         </div>
       )}
     </>

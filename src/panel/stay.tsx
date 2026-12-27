@@ -3,7 +3,6 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { isLocalHost } from '../core/project';
-import { Icon } from '../ui/icons';
 import { act, data, message, say } from './state';
 
 const hostOf = (origin: string): { host: string; remote: boolean } | null => {
@@ -67,13 +66,12 @@ export function ThisPage() {
 
   if (needed && tab.running) {
     return (
-      <section class="say info" aria-label="Every page of this site">
+      <section class="offer" aria-label="Every page of this site">
         <p>
-          DOMNote works on this page only. Allow <b>{site?.host}</b> once, and it comes along to
-          every page of the site.
+          Allow <b>{site?.host}</b> once, and DOMNote works on every page of it.
         </p>
         <div class="row">
-          <button type="button" class="btn main" onClick={() => void allow()}>
+          <button type="button" class="btn soft" onClick={() => void allow()}>
             Allow this site
           </button>
           <button type="button" class="btn quiet" onClick={() => void later()}>
@@ -85,18 +83,15 @@ export function ThisPage() {
   }
   if (!tab.running && site && data.value.project?.origins.includes(origin)) {
     return (
-      <section class="say info" aria-label="This page">
-        <p>DOMNote is off on the page beside this.</p>
-        <div class="row">
-          <button
-            type="button"
-            class="btn"
-            onClick={() => void act({ type: 'page/start', tabId: tab.id })}
-          >
-            <Icon name="play" />
-            Turn it on
-          </button>
-        </div>
+      <section class="offer row spread" aria-label="This page">
+        <p>DOMNote is off on this page.</p>
+        <button
+          type="button"
+          class="btn soft"
+          onClick={() => void act({ type: 'page/start', tabId: tab.id })}
+        >
+          Turn it on
+        </button>
       </section>
     );
   }

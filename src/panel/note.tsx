@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 import type { Kind, Note } from '../core/schema';
 import { canMove, isForNextBrief, STATUS_LABELS } from '../core/status';
-import { Icon } from '../ui/icons';
+import { Menu, type MenuItem } from '../ui/menu';
 import { KIND_PLACEHOLDER } from '../ui/words';
-import { aboutOf, Back, Badge, changesOf, KindChoice, label, Picture, Tab } from './common';
+import { aboutOf, Back, changesOf, KindSelect, label, Picture, Standing } from './common';
+import { copyNotes } from './hand';
 import { act, data, getStore, message, say, show } from './state';
 
 const when = (at: string) =>
@@ -12,32 +13,28 @@ const when = (at: string) =>
 function History({ note }: { note: Note }) {
   if (!note.history.length) return null;
   return (
-    <details>
-      <summary>History</summary>
-      <ul class="plain">
-        {note.history.map((entry, i) => (
-          <li key={`${entry.at}-${i}`}>
-            {entry.type === 'sent' && <>Sent in {entry.briefId}</>}
-            {entry.type === 'followup' && <>You said: {entry.text}</>}
-            {entry.type === 'result' && (
-              <>
-                {STATUS_LABELS[entry.status]}: {entry.summary || 'no summary'}
-                {entry.question && <p>Question: {entry.question}</p>}
-                {entry.files.length > 0 && <span class="sub">{entry.files.join(', ')}</span>}
-              </>
-            )}
-            <span class="sub">{when(entry.at)}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <ul class="plain">
+      {note.history.map((entry, i) => (
+        <li key={`${entry.at}-${i}`}>
+          {entry.type === 'sent' && <>Sent in {entry.briefId}</>}
+          {entry.type === 'followup' && <>You said: {entry.text}</>}
+          {entry.type === 'result' && (
+            <>
+              {STATUS_LABELS[entry.status]}: {entry.summary || 'no summary'}
+              {entry.question && <p>Question: {entry.question}</p>}
+              {entry.files.length > 0 && <span class="sub">{entry.files.join(', ')}</span>}
+            </>
+          )}
+          <span class="sub">{when(entry.at)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function Source({ note }: { note: Note }) {
   return (
-    <details>
-      <summary>Details</summary>
+    <>
       {note.places.map((place, i) => (
         <dl key={`${place.selector}-${i}`}>
           <dt>Element</dt>
@@ -87,23 +84,20 @@ function Source({ note }: { note: Note }) {
         <dt>Noted</dt>
         <dd>{when(note.createdAt)}</dd>
       </dl>
-    </details>
+    </>
   );
 }
 
 export function NoteView({ id }: { id: string }) {
   const { notes, project, tab } = data.value;
-  const at = notes.findIndex((n) => n.id === id);
-  const note = notes[at];
+  const note = notes.find((n) => n.id === id);
   // Undefined until something is changed, so that a change made elsewhere shows.
   const [remark, setRemark] = useState<string>();
   const [kind, setKind] = useState<Kind>();
   if (!note) {
     return (
       <>
-        <div class="row">
-          <Back />
-        </div>
+        <Back />
         <p>That note is gone.</p>
       </>
     );
@@ -137,46 +131,39 @@ export function NoteView({ id }: { id: string }) {
     show({ name: 'notes' });
     say(`${label(note)} deleted`, () => getStore().restoreNote(note.id));
   };
-  const go = (to: number) => {
-    const next = notes[to];
-    return (
-      <button
-        type="button"
-        class="btn quiet square"
-        aria-label={to < at ? 'Previous note' : 'Next note'}
-        disabled={!next}
-        onClick={() => next && show({ name: 'note', id: next.id })}
-      >
-        <Icon name={to < at ? 'back' : 'next'} />
-      </button>
-    );
-  };
+  const sendable = isForNextBrief(note);
+  const items: MenuItem[] = [
+    ...(sendable ? [{ text: 'Copy only this for AI', act: () => void copyNotes([note]) }] : []),
+    ...(note.places.length > 0 && project?.origins.includes(tab?.origin ?? '')
+      ? [
+          {
+            text: 'Pin again',
+            hint: 'Click where it belongs now',
+            act: () => {
+              if (tab) void act({ type: 'page/repin', tabId: tab.id, noteId: note.id });
+            },
+          },
+        ]
+      : []),
+    { text: 'Delete', danger: true, act: () => void remove() },
+  ];
 
   return (
     <>
       <div class="row spread">
         <Back />
-        <div class="row tight">
-          <span class="small">
-            {at + 1} of {notes.length}
-          </span>
-          {go(at - 1)}
-          {go(at + 1)}
-        </div>
+        <Menu name="More" items={items} />
       </div>
-      <div class="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-        <Tab note={note} />
-        <div class="grow">
-          <h2 style={{ fontSize: '16px', lineHeight: '22px', overflowWrap: 'anywhere' }}>{name}</h2>
-          {what && <span class="small">{what}</span>}
-        </div>
-        {note.status !== 'open' && <Badge note={note} />}
+      <div class="row spread title">
+        <h2>
+          <span class="number">{note.number}</span> {name}
+        </h2>
+        <KindSelect kind={kind ?? note.kind} set={setKind} />
       </div>
-      {note.imageId ? (
-        <Picture id={note.imageId} alt={`Picture taken for ${label(note)}`} />
-      ) : (
-        <p class="small">
-          {note.imageError ?? 'No picture.'} Press Show on page to take one if it is still open.
+      {(note.status !== 'open' || what) && (
+        <p class="small under">
+          <Standing note={note} />
+          {what}
         </p>
       )}
       <textarea
@@ -196,45 +183,27 @@ export function NoteView({ id }: { id: string }) {
           ))}
         </ul>
       )}
-      <KindChoice kind={kind ?? note.kind} set={setKind} />
       {changed && goneOut && (
-        <p class="say">This note has been sent. Saving a change reopens it for the next brief.</p>
+        <p class="small">This note has been sent. Saving a change reopens it for the next brief.</p>
+      )}
+      {note.imageId ? (
+        <Picture id={note.imageId} alt={`Picture taken for ${label(note)}`} />
+      ) : (
+        <p class="small">
+          {note.imageError ?? 'No picture.'} Press Show on page to take one if it is still open.
+        </p>
       )}
       {note.attach === 'lost' && (
         <p class="say">
-          Not found on the page the last time you looked. The note still goes into the brief. Use
-          Pin again to say where it belongs now.
+          Not found on the page the last time you looked. It still goes to the AI. Use Pin again to
+          say where it belongs now.
         </p>
       )}
-      <div class="row tight">
-        {note.places.length > 0 && project?.origins.includes(tab?.origin ?? '') && (
-          <button
-            type="button"
-            class="btn quiet"
-            onClick={() => tab && void act({ type: 'page/repin', tabId: tab.id, noteId: note.id })}
-          >
-            <Icon name="pin" />
-            Pin again
-          </button>
-        )}
-        {isForNextBrief(note) && (
-          <button
-            type="button"
-            class="btn quiet"
-            title="Make a brief with this note alone"
-            onClick={() => show({ name: 'brief', only: note.id })}
-          >
-            <Icon name="copy" />
-            Send only this
-          </button>
-        )}
-        <button type="button" class="btn quiet danger" onClick={() => void remove()}>
-          <Icon name="trash" />
-          Delete
-        </button>
-      </div>
-      <Source note={note} />
-      <History note={note} />
+      <details>
+        <summary>Details</summary>
+        <Source note={note} />
+        <History note={note} />
+      </details>
       <div class="foot">
         {changed ? (
           <>
@@ -248,7 +217,7 @@ export function NoteView({ id }: { id: string }) {
             </button>
             <button
               type="button"
-              class="btn"
+              class="btn quiet"
               onClick={() => {
                 setRemark(undefined);
                 setKind(undefined);
@@ -264,7 +233,6 @@ export function NoteView({ id }: { id: string }) {
               class="btn main"
               onClick={() => void act({ type: 'page/goto', noteId: note.id, takeNow: false })}
             >
-              <Icon name="goto" />
               Show on page
             </button>
           )

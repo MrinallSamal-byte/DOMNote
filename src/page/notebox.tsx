@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppliesTo, Kind, Rect, StyleChange } from '../core/schema';
 import { Icon } from '../ui/icons';
-import { drawThumb } from '../ui/thumb';
+import { Menu, type MenuItem } from '../ui/menu';
 import { KIND_HINTS, KIND_LABELS, KIND_PLACEHOLDER, nameParts } from '../ui/words';
 import { TryPanel, type TryProps } from './try';
 
@@ -41,6 +42,8 @@ export type BoxProps = {
   saving: boolean;
   /** Where a box of this size goes, clear of what is noted. */
   position: (width: number, height: number) => { left: number; top: number };
+  /** The hint for someone who has never written one. */
+  guide: ComponentChildren;
   mac: boolean;
   change: (patch: Partial<Draft>) => void;
   save: () => void;
@@ -61,36 +64,6 @@ const human = (act: () => void) => (event: Event) => {
   if (event.isTrusted) act();
 };
 
-/** What was really captured, so that a wrong pick is seen before it is saved. */
-function ShotView({ shot, retake }: { shot: Shot; retake: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (shot.state !== 'there' || !canvas.current) return;
-    // A picture that will not draw is only a missing preview.
-    void drawThumb(canvas.current, shot).catch(() => undefined);
-  }, [shot]);
-  if (shot.state === 'none') {
-    return (
-      <button
-        type="button"
-        class="btn shot"
-        aria-label="Take the picture again"
-        title={`${shot.why} Press to try again.`}
-        onClick={human(retake)}
-      >
-        <Icon name="camera" />
-      </button>
-    );
-  }
-  return (
-    <div class={shot.state === 'wait' ? 'shot wait' : 'shot'}>
-      {shot.state === 'there' && (
-        <canvas ref={canvas} role="img" aria-label="The picture that goes with this note" />
-      )}
-    </div>
-  );
-}
-
 export function NoteBox(props: BoxProps) {
   const { draft, similar, change } = props;
   const input = useRef<HTMLTextAreaElement>(null);
@@ -99,12 +72,6 @@ export function NoteBox(props: BoxProps) {
   useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true });
   }, []);
-
-  const choice = <T extends string>(current: T, value: T, text: string, set: (v: T) => void) => (
-    <button type="button" aria-pressed={current === value} onClick={human(() => set(value))}>
-      {text}
-    </button>
-  );
 
   // The box grows and shrinks with what it shows, and its buttons must stay on screen.
   const frame = useRef<HTMLElement>(null);
@@ -125,38 +92,50 @@ export function NoteBox(props: BoxProps) {
     box.style.top = clamp(at.top, box.offsetHeight, window.innerHeight);
   });
 
+  const dragged = useRef(false);
+  /** By the whole top line. A press on the name opens its menu, unless the mouse moves. */
   const drag = (event: PointerEvent) => {
     const box = frame.current;
-    if (!box || !event.isTrusted || (event.target as Element).closest('button')) return;
-    event.preventDefault();
+    const button = (event.target as Element).closest('button');
+    if (!box || !event.isTrusted || event.button !== 0) return;
+    if (button && !button.classList.contains('which')) return;
+    if (!button) event.preventDefault();
     const start = box.getBoundingClientRect();
     const from = { x: event.clientX, y: event.clientY };
-    const head = event.currentTarget as HTMLElement;
-    head.setPointerCapture(event.pointerId);
-    const move = (next: PointerEvent) =>
-      setMoved({
-        left: start.left + next.clientX - from.x,
-        top: start.top + next.clientY - from.y,
-      });
-    head.addEventListener('pointermove', move);
-    head.addEventListener(
+    const held = button ?? (event.currentTarget as HTMLElement);
+    dragged.current = false;
+    held.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) => {
+      const [dx, dy] = [next.clientX - from.x, next.clientY - from.y];
+      if (!dragged.current && Math.hypot(dx, dy) < 4) return;
+      dragged.current = true;
+      setMoved({ left: start.left + dx, top: start.top + dy });
+    };
+    held.addEventListener('pointermove', move);
+    held.addEventListener(
       'lostpointercapture',
-      () => head.removeEventListener('pointermove', move),
+      () => held.removeEventListener('pointermove', move),
       { once: true },
     );
   };
+  /** The click that ends a drag is no press on the name. */
+  const endDrag = (event: Event) => {
+    if (dragged.current) event.stopPropagation();
+    dragged.current = false;
+  };
 
   const { name, kind } = nameParts(props.title);
+  const { more, tryOn, shot } = props;
 
   // Out of the way while more elements are clicked: the box would cover some of them.
-  if (props.more?.on) {
+  if (more?.on) {
     return (
       <section ref={frame} class="panel box adding" role="dialog" aria-label="New note">
-        <strong>{name}</strong>
-        <p class="small">Click the other parts. Click one again to take it out.</p>
-        <div class="end">
-          <button type="button" class="btn main" onClick={human(props.more.toggle)}>
-            Done adding
+        <div class="who">
+          <strong>{name}</strong>
+          <span>Click others to add or remove</span>
+          <button type="button" class="btn main" onClick={human(more.toggle)}>
+            Done
           </button>
         </div>
       </section>
@@ -164,22 +143,136 @@ export function NoteBox(props: BoxProps) {
   }
 
   const says = !!draft.remark.trim() || !!draft.textEdit || !!draft.tried?.length;
+  const here = props.crumbs.findIndex((crumb) => crumb.here);
+  /** Back to writing, which is what the box is for. */
+  const then = (act: () => void) => () => {
+    act();
+    input.current?.focus({ preventScroll: true });
+  };
+  const items: MenuItem[] = [
+    ...KINDS.map((value) => ({
+      text: KIND_LABELS[value],
+      hint: KIND_HINTS[value],
+      checked: draft.kind === value,
+      act: then(() => change({ kind: value })),
+    })),
+    ...(more || props.width <= 1024 ? (['line'] as const) : []),
+    ...(more ? [{ text: 'Add another part', act: more.toggle }] : []),
+    ...(props.width <= 1024
+      ? [
+          {
+            text: `Only on screens around ${props.width} px`,
+            checked: draft.screenMode === 'around',
+            act: then(() =>
+              change({ screenMode: draft.screenMode === 'around' ? 'any' : 'around' }),
+            ),
+          },
+        ]
+      : []),
+  ];
+  const tick = (text: string, on: boolean, set: (on: boolean) => void) => (
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(event) => event.isTrusted && set(event.currentTarget.checked)}
+      />
+      {text}
+    </label>
+  );
+  const extra = [
+    draft.textEdit && !tryOn?.open && (
+      <p class="reworded">
+        <s>{draft.textEdit.from}</s> → {draft.textEdit.to}
+      </p>
+    ),
+    similar > 1 &&
+      tick(`All ${similar} like this`, draft.appliesTo === 'all-similar', (on) =>
+        change({ appliesTo: on ? 'all-similar' : 'this' }),
+      ),
+    props.isPage &&
+      tick('The whole site', draft.scope === 'site', (on) =>
+        change({ scope: on ? 'site' : 'page' }),
+      ),
+    draft.screenMode === 'around' && (
+      <p class="lead">Only on screens around {props.width} px wide</p>
+    ),
+    draft.kind === 'fix' && draft.errors.length > 0 && (
+      <ul class="errors" aria-label="Recent errors that go with the note">
+        {draft.errors.map((error, i) => (
+          <li key={`${i}-${error}`}>
+            <span>{error}</span>
+            <button
+              type="button"
+              class="btn quiet square"
+              aria-label="Remove this error"
+              onClick={human(() => change({ errors: draft.errors.filter((_, j) => j !== i) }))}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    ),
+    tryOn?.open && <TryPanel {...tryOn.panel} />,
+    // The outline shows what was picked. A picture is only spoken of when there is none.
+    shot.state === 'none' && (
+      <p class="lead">
+        {shot.why}{' '}
+        <button type="button" class="link" onClick={human(props.retake)}>
+          Take the picture again
+        </button>
+      </p>
+    ),
+    props.message && (
+      <p class="warn" role="alert">
+        {props.message}
+      </p>
+    ),
+    props.usePanel && (
+      <p>
+        <button type="button" class="link" onClick={human(props.typeInPanel)}>
+          Type in the side panel instead
+        </button>
+      </p>
+    ),
+  ].filter(Boolean);
+
   return (
     <section
       ref={frame}
-      class={props.tryOn?.open ? 'panel box trying' : 'panel box'}
+      class={tryOn?.open ? 'panel box trying' : 'panel box'}
       role="dialog"
       aria-label="New note"
     >
-      <header class="grip" title="Drag to move this box" onPointerDown={drag}>
+      <header title="Drag to move" onPointerDown={drag} onClickCapture={endDrag}>
         <div class="who">
-          <strong>{name}</strong>
-          {kind && <span class="kindword">{kind}</span>}
+          {props.crumbs.length > 1 ? (
+            <Menu
+              name={`${name}. Pick a box around it or inside it`}
+              class="which"
+              items={props.crumbs.map((crumb, i) => ({
+                text: crumb.name,
+                checked: i === here,
+                act: then(crumb.pick),
+                point: crumb.point,
+              }))}
+            >
+              <strong>{name}</strong>
+              <Icon name="down" />
+            </Menu>
+          ) : (
+            <strong>{name}</strong>
+          )}
+          {draft.kind === 'change' ? (
+            kind && <span class="kindword">{kind}</span>
+          ) : (
+            <span class="kindword">{KIND_LABELS[draft.kind]}</span>
+          )}
         </div>
-        <ShotView shot={props.shot} retake={props.retake} />
         <button
           type="button"
-          class="btn square"
+          class="btn quiet square"
           aria-label="Cancel"
           title="Cancel (Esc)"
           onClick={human(props.cancel)}
@@ -187,160 +280,42 @@ export function NoteBox(props: BoxProps) {
           <Icon name="close" />
         </button>
       </header>
-      {props.crumbs.length > 1 && (
-        <nav class="crumbs" aria-label="Which box is meant">
-          {props.crumbs.map((crumb, i) => (
-            <>
-              {i > 0 && <Icon name="next" />}
-              <button
-                key={i}
-                type="button"
-                aria-current={crumb.here ? 'true' : undefined}
-                title={crumb.here ? 'This is what is noted' : `Note this ${crumb.name} instead`}
-                onPointerEnter={() => crumb.point(true)}
-                onPointerLeave={() => crumb.point(false)}
-                onClick={human(crumb.pick)}
-              >
-                {crumb.name}
-              </button>
-            </>
-          ))}
-        </nav>
-      )}
-      <div class="body">
-        {draft.textEdit && (
-          <p class="reworded">
-            <s>{draft.textEdit.from}</s> → {draft.textEdit.to}
-          </p>
-        )}
-        <textarea
-          ref={input}
-          aria-label="Your note"
-          placeholder={
-            draft.textEdit || draft.tried?.length
-              ? 'Anything else? (optional)'
-              : KIND_PLACEHOLDER[draft.kind]
-          }
-          value={draft.remark}
-          maxLength={4000}
-          onInput={(event) => change({ remark: event.currentTarget.value })}
-          onBlur={props.lostFocus}
-        />
-        <fieldset class="choice" aria-label="Kind of note">
-          {KINDS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={draft.kind === value}
-              title={KIND_HINTS[value]}
-              onClick={human(() => change({ kind: value }))}
-            >
-              <span class={`dot ${value}`} />
-              {KIND_LABELS[value]}
-            </button>
-          ))}
-        </fieldset>
-        {similar > 1 && (
-          <fieldset class="choice" aria-label="Which ones">
-            {choice<AppliesTo>(draft.appliesTo, 'this', 'Just this one', (appliesTo) =>
-              change({ appliesTo }),
-            )}
-            {choice<AppliesTo>(
-              draft.appliesTo,
-              'all-similar',
-              `All ${similar} like this`,
-              (appliesTo) => change({ appliesTo }),
-            )}
-          </fieldset>
-        )}
-        {props.width <= 1024 && (
-          <fieldset class="choice" aria-label="Which screens">
-            {choice(draft.screenMode, 'any', 'Any screen', (screenMode) => change({ screenMode }))}
-            {choice(draft.screenMode, 'around', `Around ${props.width} px`, (screenMode) =>
-              change({ screenMode }),
-            )}
-          </fieldset>
-        )}
-        {props.isPage && (
-          <fieldset class="choice" aria-label="How much">
-            {choice(draft.scope, 'page', 'This page', (scope) => change({ scope }))}
-            {choice(draft.scope, 'site', 'Whole site', (scope) => change({ scope }))}
-          </fieldset>
-        )}
-        {props.more && (
-          <div class="tools">
-            {props.tryOn && (
-              <button
-                type="button"
-                class="btn"
-                aria-pressed={props.tryOn.open}
-                title="Try another size, colour or words on the page"
-                onClick={human(props.tryOn.toggle)}
-              >
-                <Icon name="try" />
-                Try changes
-              </button>
-            )}
-            <button
-              type="button"
-              class="btn"
-              title="Put other parts of the page into this note too"
-              onClick={human(props.more.toggle)}
-            >
-              <Icon name="more" />
-              Add another part
-            </button>
-          </div>
-        )}
-        {props.tryOn?.open && <TryPanel {...props.tryOn.panel} />}
-        {draft.kind === 'fix' && draft.errors.length > 0 && (
-          <>
-            <p class="small">Recent errors on this page go with the note:</p>
-            <ul class="errors">
-              {draft.errors.map((error, i) => (
-                <li key={`${i}-${error}`}>
-                  <span>{error}</span>
-                  <button
-                    type="button"
-                    class="btn square"
-                    aria-label="Remove this error"
-                    onClick={human(() =>
-                      change({ errors: draft.errors.filter((_, j) => j !== i) }),
-                    )}
-                  >
-                    <Icon name="close" size={12} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {props.message && (
-          <p class="say" role="alert">
-            {props.message}
-          </p>
-        )}
-        {props.usePanel && (
-          <div class="tools">
-            <button type="button" class="btn" onClick={human(props.typeInPanel)}>
-              <Icon name="panel" />
-              Type in the side panel instead
-            </button>
-          </div>
-        )}
-        <div class="end">
+      <textarea
+        ref={input}
+        aria-label="Your note"
+        placeholder={
+          draft.textEdit || draft.tried?.length ? 'Anything else?' : KIND_PLACEHOLDER[draft.kind]
+        }
+        value={draft.remark}
+        maxLength={4000}
+        onInput={(event) => change({ remark: event.currentTarget.value })}
+        onBlur={props.lostFocus}
+      />
+      {extra.length > 0 && <div class="extra">{extra}</div>}
+      <div class="end">
+        <Menu name="More" items={items} />
+        {tryOn && (
           <button
             type="button"
-            class="btn main"
-            disabled={props.saving || !says}
-            onClick={human(props.save)}
+            class="btn quiet"
+            aria-pressed={tryOn.open}
+            title="Try another size, colour, spacing or wording on the page"
+            onClick={human(tryOn.toggle)}
           >
-            Save note
-            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a kbd takes no focus, and its signs read badly */}
-            <kbd aria-hidden="true">{props.mac ? '⌘ ↵' : 'Ctrl ↵'}</kbd>
+            Try changes
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          class="btn main"
+          title={props.mac ? '⌘ Enter' : 'Ctrl+Enter'}
+          disabled={props.saving || !says}
+          onClick={human(props.save)}
+        >
+          Save
+        </button>
       </div>
+      {props.guide}
     </section>
   );
 }

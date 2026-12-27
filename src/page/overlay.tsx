@@ -4,6 +4,7 @@
 import { signal } from '@preact/signals';
 import { render } from 'preact';
 import { cleanText, cleanUrl, hidePaths } from '../core/clean';
+import { guideStep, isGuiding } from '../core/guide';
 import {
   draftReplySchema,
   helloReplySchema,
@@ -17,13 +18,14 @@ import { isDevAddress, originOf, routeKey } from '../core/project';
 import type { Note, NoteDraft, Place, Rect, Source, StyleProperty } from '../core/schema';
 import { LIMITS, styleChangeSchema } from '../core/schema';
 import {
-  holdNames,
+  holdLabel,
   isHolding,
   type Modifiers,
   readSettings,
   type Settings,
 } from '../core/settings';
 import { componentOf } from '../core/source-frames';
+import { closeMenu, menuKey } from '../ui/menu';
 import { KIND_WORDS_SHORT } from '../ui/words';
 import { elementsIn } from './area';
 import { type Attacher, createAttacher, type Found, pinPlace } from './attach';
@@ -38,6 +40,7 @@ import {
   viewportRect,
 } from './dom';
 import { classWord, fingerprint, isDrawing, labelOf, similarTo, visibleText } from './fingerprint';
+import { Guide } from './guide';
 import { Marks, type Outline, type Tag } from './marks';
 import { isMasked, maskSelector } from './mask';
 import { type Crumb, type Draft, NoteBox, type Shot } from './notebox';
@@ -152,6 +155,7 @@ export function createOverlay() {
   let lastPress = Number.NEGATIVE_INFINITY;
   const preview = createPreview();
   let notes: Note[] = [];
+  let learned = false;
   let extraMasks: string[] = [];
   let devOrigins: string[] = [];
   let shots = 0;
@@ -265,6 +269,7 @@ export function createOverlay() {
       keys: onKeys,
       holding: () => view.value.held,
       touched: () => {
+        closeMenu();
         if (picking() === 'idle') lastPress = performance.now();
       },
       frozen: () => view.value.frozen,
@@ -365,9 +370,10 @@ export function createOverlay() {
       }),
     );
     const kept = settings.keepPicking;
-    settings = { hold: reply.hold, keepPicking: reply.keepPicking, dock: reply.dock };
+    settings = readSettings(reply);
     if (kept !== settings.keepPicking) setMode(settings.keepPicking ? 'element' : 'idle');
     notes = reply.notes;
+    learned = reply.learned;
     extraMasks = reply.extraMasks;
     devOrigins = reply.devOrigins;
     if (isDev()) watchErrors(channel);
@@ -489,14 +495,39 @@ export function createOverlay() {
     scheduleRedraw();
   }
 
+  let chasing = 0;
+  /**
+   * While picking is on, the highlight keeps up with what slides under the mouse in every
+   * frame. A highlight that lags behind would show one thing and pick another.
+   */
+  function chase() {
+    chasing = 0;
+    if (!host || picking() !== 'element' || document.hidden) return;
+    picker?.look();
+    const spot = () => {
+      if (!hover?.isConnected) return '';
+      const r = hover.getBoundingClientRect();
+      return `${r.x},${r.y},${r.width},${r.height}`;
+    };
+    if (frame || spot() !== chased) {
+      // In this frame, not the next.
+      cancelAnimationFrame(frame);
+      redraw();
+    }
+    chased = spot();
+    chasing = requestAnimationFrame(chase);
+  }
+  let chased = '';
+
   function redraw() {
     frame = 0;
+    if (!chasing && picking() === 'element') chasing = requestAnimationFrame(chase);
     const { box } = view.value;
     const mode = picking();
     const outlines: Outline[] = [];
     let tag: Tag | null = null;
     if (box) {
-      const kind = `selected ${box.draft.kind}`;
+      const kind = 'selected';
       if (box.range) outlines.push(outlineOf(box.range, kind));
       else if (box.area) {
         outlines.push({
@@ -522,18 +553,12 @@ export function createOverlay() {
     } else if (mode === 'element' && hover?.isConnected) {
       const outline = outlineOf(hover, 'hover');
       outlines.push(outline);
-      const component = componentFor(hover);
-      const size = `${Math.round(outline.width)}×${Math.round(outline.height)}`;
-      tag = {
-        label: labelOf(hover, mask()),
-        more: component ? [component, size] : [size],
-        at: outline,
-      };
+      tag = { label: labelOf(hover, mask()), more: componentFor(hover), at: outline };
     }
     if (words && !box && mode === 'element') {
       const at = outlineOf(words, 'selected');
       outlines.push(at);
-      if (!hover) tag = { label: 'Click the selected words to note them', more: [], at };
+      if (!hover) tag = { label: 'Click the selected words to note them', more: '', at };
     }
     set({ outlines, tag, pins: pins(), covers: covers() });
   }
@@ -589,6 +614,12 @@ export function createOverlay() {
     }
     scheduleRedraw();
     return held;
+  }
+
+  function guideTo(guide: 'last' | 'done') {
+    settings = { ...settings, guide };
+    quietly({ type: 'overlay/guide', guide });
+    set({});
   }
 
   function setMode(mode: PickMode) {
@@ -1039,6 +1070,7 @@ export function createOverlay() {
   function onKey(event: KeyboardEvent, own: boolean): boolean {
     const { box, editor, held } = view.value;
     const mode = picking();
+    if (own && menuKey(event)) return true;
     if (event.code === 'KeyF' && (held || (event.altKey && event.shiftKey))) {
       freeze(!view.value.frozen);
       return true;
@@ -1129,7 +1161,7 @@ export function createOverlay() {
         video.pause();
         halted.push(() => void video.play().catch(() => undefined));
       }
-      toast('The page is frozen. Unfreeze it from the toolbar.');
+      toast('The page is frozen');
     } else {
       for (const go of halted) go();
       halted = [];
@@ -1281,6 +1313,9 @@ export function createOverlay() {
     }
     const { note } = reply;
     notes = [...notes.filter((n) => n.id !== note.id), note];
+    // The guide goes on to where the notes are found.
+    if (isGuiding({ guide: settings.guide, learned })) guideTo('last');
+    learned = true;
     const pinned = box.elements[0];
     if (pinned) {
       note.attach = 'attached';
@@ -1457,12 +1492,15 @@ export function createOverlay() {
     return box.places[0]?.label ?? 'Element';
   }
 
-  function boxPosition(
-    box: BoxState,
-    width: number,
-    height: number,
-  ): { left: number; top: number } {
+  let beside: { of: unknown[]; rect: DOMRect | null } | null = null;
+  /**
+   * Where the noted part was when the box came to it. A part that keeps moving must not drag
+   * the box along: its buttons would slip away from under the mouse.
+   */
+  function besideWhat(box: BoxState): DOMRect | null {
     const first = box.elements[0];
+    const of = [box.area ?? box.range ?? first, scrollX, scrollY, innerWidth, innerHeight];
+    if (beside?.of.every((value, i) => value === of[i])) return beside.rect;
     const rect = box.area
       ? new DOMRect(box.area.x - scrollX, box.area.y - scrollY, box.area.width, box.area.height)
       : box.range
@@ -1470,6 +1508,16 @@ export function createOverlay() {
         : first?.isConnected
           ? viewportRect(first)
           : null;
+    beside = { of, rect };
+    return rect;
+  }
+
+  function boxPosition(
+    box: BoxState,
+    width: number,
+    height: number,
+  ): { left: number; top: number } {
+    const rect = besideWhat(box);
     if (box.trying && innerWidth <= 700) return { left: 8, top: innerHeight };
     if (!rect || box.target === 'page') {
       return {
@@ -1546,15 +1594,25 @@ export function createOverlay() {
     const state = view.value;
     if (state.stale) {
       return (
-        <div class="panel toast low plain" role="alert">
+        <div class="panel toast low" role="alert">
           DOMNote was updated. Reload this page to go on.
         </div>
       );
     }
     const { box, editor } = state;
+    const step = guideStep({
+      guide: settings.guide,
+      learned,
+      picking: state.held || state.mode !== 'idle',
+      writing: !!box,
+    });
+    const guide = {
+      keys: holdLabel(settings.hold, MAC),
+      held: state.held,
+      end: () => guideTo('done'),
+    };
     return (
       <>
-        {picking() !== 'idle' && <div class="frame" />}
         <Marks outlines={state.outlines} tag={state.tag} />
         {state.covers.map((c, i) => (
           <button
@@ -1621,8 +1679,10 @@ export function createOverlay() {
           held={state.held}
           frozen={state.frozen}
           repin={!!state.repin}
-          keys={holdNames(settings.hold, MAC)}
+          keys={guide.keys}
           count={notes.length}
+          learned={learned}
+          guiding={!!step}
           move={(dock) => {
             settings = { ...settings, dock };
             quietly({ type: 'overlay/dock', dock });
@@ -1634,9 +1694,15 @@ export function createOverlay() {
           }}
           page={openPage}
           unfreeze={() => freeze(false)}
-          openPanel={() => quietly({ type: 'panel/open' })}
+          openPanel={() => {
+            quietly({ type: 'panel/open' });
+            if (settings.guide === 'last') guideTo('done');
+          }}
           hide={() => unmount(true)}
         />
+        {step && step !== 'write' && !state.repin && (
+          <Guide {...guide} step={step} place={settings.dock} raised={!!state.toast} />
+        )}
         {box && (
           <NoteBox
             key={box.target}
@@ -1646,6 +1712,7 @@ export function createOverlay() {
             retake={retake}
             crumbs={crumbsOf(box)}
             mac={MAC}
+            guide={step === 'write' ? <Guide {...guide} step={step} /> : null}
             similar={box.target === 'element' ? (box.places[0]?.similar ?? 1) : 1}
             width={innerWidth}
             isPage={box.target === 'page'}
@@ -1677,7 +1744,7 @@ export function createOverlay() {
         )}
         {state.toast && (
           <div
-            class={`panel toast ${settings.dock.startsWith('top') ? 'high' : 'low'} ${state.toast.act ? '' : 'plain'}`}
+            class={`panel toast ${settings.dock.startsWith('top') ? 'high' : 'low'}`}
             role="status"
           >
             {state.toast.text}

@@ -1,21 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { PageBox } from '../core/messages';
 import { hasLocalOrigin } from '../core/project';
-import type { AppliesTo, Kind, Note, Status } from '../core/schema';
+import type { AppliesTo, Kind, Note } from '../core/schema';
 import { isForNextBrief } from '../core/status';
 import { Icon } from '../ui/icons';
+import { Menu } from '../ui/menu';
 import { KIND_PLACEHOLDER, nameParts } from '../ui/words';
-import { aboutText, KindChoice, label, NoteRow, remarkOf } from './common';
+import { Overlaps } from './brief';
+import { aboutText, KindSelect, label, NoteRow, remarkOf } from './common';
+import { copyNotes, count } from './hand';
+import { TO_REVIEW } from './results';
 import { Keys } from './start';
 import { act, data, show } from './state';
-
-const FILTERS: [string, Status[] | null][] = [
-  ['All', null],
-  ['To send', ['open', 'reopened']],
-  ['Sent', ['sent']],
-  ['To check', ['done', 'answered', 'needs_answer', 'not_done', 'missed']],
-  ['Accepted', ['accepted']],
-];
 
 /** Below this, looking is faster than searching. */
 const SEARCH_FROM = 8;
@@ -30,16 +26,15 @@ function BoxForm({ tabId, box }: { tabId: number; box: NonNullable<PageBox> }) {
   const save = async () => {
     if (await act({ type: 'page/note-box', tabId, kind, remark, appliesTo })) setRemark('');
   };
-  const { name, kind: what } = nameParts(box.title);
   return (
-    <section class="block" aria-label="Note for the picked element">
-      <div>
-        <h3>{name}</h3>
-        <span class="small">{what ? `${what}, picked on the page` : 'Picked on the page'}</span>
+    <section class="form" aria-label="Note for the picked element">
+      <div class="row spread">
+        <strong class="one">{nameParts(box.title).name}</strong>
+        <KindSelect kind={kind} set={setKind} />
       </div>
       <textarea
         aria-label="Your note"
-        placeholder={`${KIND_PLACEHOLDER[kind]} Type here or on the page.`}
+        placeholder={KIND_PLACEHOLDER[kind]}
         maxLength={4000}
         value={remark}
         onInput={(e) => setRemark(e.currentTarget.value)}
@@ -47,28 +42,28 @@ function BoxForm({ tabId, box }: { tabId: number; box: NonNullable<PageBox> }) {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && remark.trim()) void save();
         }}
       />
-      <KindChoice kind={kind} set={setKind} />
-      {box.similar > 1 && (
-        <fieldset class="choice" aria-label="Which ones">
-          <button
-            type="button"
-            aria-pressed={appliesTo === 'this'}
-            onClick={() => setAppliesTo('this')}
-          >
-            Just this one
-          </button>
-          <button
-            type="button"
-            aria-pressed={appliesTo === 'all-similar'}
-            onClick={() => setAppliesTo('all-similar')}
-          >
+      <div class="row spread">
+        {box.similar > 1 ? (
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={appliesTo === 'all-similar'}
+              onChange={(e) => setAppliesTo(e.currentTarget.checked ? 'all-similar' : 'this')}
+            />
             All {box.similar} like this
-          </button>
-        </fieldset>
-      )}
-      <button type="button" class="btn main" disabled={!remark.trim()} onClick={() => void save()}>
-        Save note
-      </button>
+          </label>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          class="btn main"
+          disabled={!remark.trim()}
+          onClick={() => void save()}
+        >
+          Save
+        </button>
+      </div>
     </section>
   );
 }
@@ -99,79 +94,59 @@ const matches = (note: Note, words: string): boolean => {
 };
 
 export function NotesView() {
-  const { project, notes, tab } = data.value;
-  const [filter, setFilter] = useState('All');
+  const { project, notes, tab, briefs } = data.value;
   const [search, setSearch] = useState('');
-  const offered = FILTERS.map(([name, wanted]) => ({
-    name,
-    wanted,
-    count: wanted ? notes.filter((n) => wanted.includes(n.status)).length : notes.length,
-  })).filter((f) => !f.wanted || f.count > 0);
-  const wanted = offered.find((f) => f.name === filter)?.wanted;
-  const shown = notes.filter(
-    (n) => (!wanted || wanted.includes(n.status)) && (!search.trim() || matches(n, search.trim())),
-  );
-  const toSend = notes.filter(isForNextBrief).length;
+  const [busy, setBusy] = useState(false);
+  const words = search.trim();
+  const shown = notes.filter((n) => !words || matches(n, words));
+  // What is settled steps aside, but a search looks there too.
+  const active = shown.filter((n) => words || n.status !== 'accepted');
+  const accepted = words ? [] : shown.filter((n) => n.status === 'accepted');
+  const waiting = notes.filter(isForNextBrief);
+  const toReview = notes.filter((n) => TO_REVIEW.includes(n.status)).length;
   const origins = project?.origins ?? [];
   const here = tab && origins.includes(tab.origin) ? tab.route : '';
   const local =
     hasLocalOrigin({ origins }) || origins.some((o) => o.startsWith('chrome-extension:'));
+  const pages = byPage(active, here);
 
+  if (!notes.length) {
+    return (
+      <div class="empty">
+        <strong>No notes yet</strong>
+        <span>
+          Hold <Keys /> on your site and click what should change.
+        </span>
+      </div>
+    );
+  }
+  const copy = async () => {
+    setBusy(true);
+    await copyNotes(waiting);
+    setBusy(false);
+  };
   return (
     <>
-      {origins.every((o) => o.startsWith('chrome-extension:')) && origins.length > 0 && (
-        <p class="small">This is the practice project. Delete it in Settings when you are done.</p>
-      )}
       {/* Said once, before there is much work in it. */}
-      {project && !local && project.devOrigins.length === 0 && notes.length <= 3 && (
+      {!local && project?.devOrigins.length === 0 && notes.length <= 3 && (
         <p class="small">DOMNote can't change this site. The brief is for whoever has its code.</p>
       )}
-      {(offered.length > 2 || notes.length >= SEARCH_FROM) && (
-        <div class="row">
-          {notes.length >= SEARCH_FROM && (
-            <input
-              type="search"
-              class="grow"
-              aria-label="Find a note"
-              placeholder="Find a note"
-              value={search}
-              onInput={(e) => setSearch(e.currentTarget.value)}
-            />
-          )}
-          {/* With all notes at the same point there is nothing to choose between. */}
-          {offered.length > 2 && (
-            <select
-              class="grow"
-              aria-label="Show"
-              value={wanted ? filter : 'All'}
-              onChange={(e) => setFilter(e.currentTarget.value)}
-            >
-              {offered.map(({ name, count }) => (
-                <option key={name} value={name}>
-                  {name} ({count})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+      {notes.length >= SEARCH_FROM && (
+        <label class="search">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="Find a note"
+            placeholder="Find a note"
+            value={search}
+            onInput={(e) => setSearch(e.currentTarget.value)}
+          />
+        </label>
       )}
-      {shown.length === 0 &&
-        (notes.length === 0 ? (
-          <div class="empty">
-            <strong>No notes yet</strong>
-            <span>
-              Hold <Keys /> on your site and click what should change.
-            </span>
-          </div>
-        ) : (
-          <p class="muted">Nothing fits that.</p>
-        ))}
-      {byPage(shown, here).map(([page, list]) => (
-        <section key={page} class="page">
-          <header>
-            <h3>{page === '/' ? 'Home page' : page}</h3>
-            {page === here && <span class="small">the page beside this</span>}
-          </header>
+      {active.length === 0 && words && <p class="small">Nothing fits that.</p>}
+      {pages.map(([page, list]) => (
+        <section key={page}>
+          {(pages.length > 1 || page !== here) && <h3>{page === '/' ? 'Home page' : page}</h3>}
           <div class="list">
             {list.map((note) => (
               <NoteRow key={note.id} note={note} />
@@ -179,27 +154,52 @@ export function NotesView() {
           </div>
         </section>
       ))}
-      <div class="foot">
-        <button
-          type="button"
-          class="btn main"
-          disabled={toSend === 0}
-          onClick={() => show({ name: 'brief' })}
-        >
-          Make brief ({toSend})
-        </button>
-        {tab && (
-          <button
-            type="button"
-            class="btn"
-            title="Pick a part of the page without holding keys"
-            onClick={() => void act({ type: 'page/pick', tabId: tab.id })}
-          >
-            <Icon name="pick" />
-            Add note
+      {accepted.length > 0 && (
+        <details>
+          <summary>Accepted · {accepted.length}</summary>
+          <div class="list">
+            {accepted.map((note) => (
+              <NoteRow key={note.id} note={note} said />
+            ))}
+          </div>
+        </details>
+      )}
+      <Overlaps notes={waiting} />
+      {/* The next step, whatever it is. */}
+      {waiting.length > 0 ? (
+        <div class="foot">
+          <button type="button" class="btn main" disabled={busy} onClick={() => void copy()}>
+            <Icon name="copy" />
+            Copy {count(waiting.length)} for AI
           </button>
-        )}
-      </div>
+          <Menu
+            name="Other ways to send"
+            items={[
+              { text: 'Choose notes', act: () => show({ name: 'brief' }) },
+              {
+                text: 'Send pictures too',
+                hint: 'As a zip file',
+                act: () => show({ name: 'brief', pictures: true }),
+              },
+            ]}
+          />
+        </div>
+      ) : toReview > 0 ? (
+        <div class="foot">
+          <button type="button" class="btn main" onClick={() => show({ name: 'review' })}>
+            Review {toReview}
+          </button>
+        </div>
+      ) : (
+        briefs.length > 0 &&
+        notes.some((n) => n.status === 'sent' || n.status === 'missed') && (
+          <div class="foot">
+            <button type="button" class="btn main" onClick={() => show({ name: 'results' })}>
+              {notes.some((n) => n.status === 'sent') ? 'Paste the reply' : 'See what was missed'}
+            </button>
+          </div>
+        )
+      )}
     </>
   );
 }

@@ -7,7 +7,7 @@ import type { StoredImage } from '../store/db';
 import { Icon } from '../ui/icons';
 import { drawThumb } from '../ui/thumb';
 import { KIND_HINTS, KIND_LABELS, nameParts } from '../ui/words';
-import { getStore, show } from './state';
+import { getStore, show, type View } from './state';
 
 /** A short name for the thing a note is about, and what sort of thing it is. */
 export function aboutOf(note: Note): { name: string; kind: string } {
@@ -35,16 +35,16 @@ export const changesOf = (note: Note): string[] => [
 
 export const remarkOf = (note: Note): string => note.remark.trim() || changesOf(note).join(', ');
 
-/** The number tab, the same as on the page. */
-export const Tab = ({ note }: { note: Pick<Note, 'number' | 'kind'> }) => (
-  // Read out as the brief writes it.
-  <span class={`tab ${note.kind}`} role="img" aria-label={`N${note.number}`}>
-    {note.number}
-  </span>
-);
-
-export function Badge({ note }: { note: Pick<Note, 'status'> }) {
-  return <span class={`badge ${note.status}`}>{STATUS_LABELS[note.status]}</span>;
+/** How a note stands, in a word before its name. A note nobody has sent yet says nothing. */
+export function Standing({ note }: { note: Pick<Note, 'status'> }) {
+  if (note.status === 'open') return null;
+  const bad = ['missed', 'not_done', 'needs_answer'].includes(note.status);
+  return (
+    <>
+      <span class={bad ? 'status warn' : 'status'}>{STATUS_LABELS[note.status]}</span>
+      {' · '}
+    </>
+  );
 }
 
 /** Reads a picture from the database, and again when another takes its place. */
@@ -120,45 +120,50 @@ export function NoteRow(props: { note: Note; extra?: ComponentChildren; said?: b
   const { note, extra, said } = props;
   return (
     <button type="button" class="note" onClick={() => show({ name: 'note', id: note.id })}>
-      <Tab note={note} />
+      {/* Read out as the brief writes it. */}
+      <span class="number" role="img" aria-label={label(note)}>
+        {note.number}
+      </span>
       <span class="what">
         <span class="remark">{inline(remarkOf(note), 240).replace(/\\([\\|])/g, '$1')}</span>
-        <span class="sub one">{aboutText(note)}</span>
-        {extra}
-        {/* "Open" is how every note starts, so it says nothing. */}
-        {note.status !== 'open' && !said && <Badge note={note} />}
-        {note.attach === 'lost' && <span class="sub">Not found on the page now</span>}
-        {note.attach === 'maybe' && <span class="sub">Check its place on the page</span>}
+        {extra ?? (
+          <span class="sub">
+            {!said && <Standing note={note} />}
+            {note.kind !== 'change' && `${KIND_LABELS[note.kind]} · `}
+            {aboutText(note)}
+          </span>
+        )}
+        {note.attach === 'lost' && <span class="sub warn">Not found on the page now</span>}
+        {note.attach === 'maybe' && <span class="sub warn">Check its place on the page</span>}
       </span>
       <Thumb id={note.imageId} />
     </button>
   );
 }
 
-export function KindChoice({ kind, set }: { kind: Kind; set: (kind: Kind) => void }) {
+export function KindSelect({ kind, set }: { kind: Kind; set: (kind: Kind) => void }) {
   return (
-    <fieldset class="choice" aria-label="Kind of note">
+    <select
+      class="plain"
+      aria-label="Kind of note"
+      title={KIND_HINTS[kind]}
+      value={kind}
+      onChange={(e) => set(e.currentTarget.value as Kind)}
+    >
       {(Object.keys(KIND_LABELS) as Kind[]).map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={kind === value}
-          title={KIND_HINTS[value]}
-          onClick={() => set(value)}
-        >
-          <span class={`dot ${value}`} />
+        <option key={value} value={value}>
           {KIND_LABELS[value]}
-        </button>
+        </option>
       ))}
-    </fieldset>
+    </select>
   );
 }
 
-export function Back() {
+export function Back({ to = { name: 'notes' }, text = 'Notes' }: { to?: View; text?: string }) {
   return (
-    <button type="button" class="btn quiet" onClick={() => show({ name: 'notes' })}>
+    <button type="button" class="btn quiet back" onClick={() => show(to)}>
       <Icon name="back" />
-      All notes
+      {text}
     </button>
   );
 }

@@ -83,28 +83,21 @@ export function TryPanel(props: TryProps) {
           </label>
         );
       })}
-      <div class="foot wide">
-        <button
-          type="button"
-          class="btn"
-          aria-pressed={props.showingBefore}
-          disabled={!changed}
-          onClick={(e) => e.isTrusted && props.compare(!props.showingBefore)}
-        >
-          Show before
-        </button>
-        <button
-          type="button"
-          class="btn"
-          disabled={!changed}
-          onClick={(e) => e.isTrusted && props.reset()}
-        >
-          Undo changes
-        </button>
-      </div>
-      <p class="small wide">
-        A preview only. The page goes back when you save, and the AI gets the exact values.
-      </p>
+      {changed && (
+        <div class="do wide">
+          <button
+            type="button"
+            class="btn quiet"
+            aria-pressed={props.showingBefore}
+            onClick={(e) => e.isTrusted && props.compare(!props.showingBefore)}
+          >
+            Show before
+          </button>
+          <button type="button" class="btn quiet" onClick={(e) => e.isTrusted && props.reset()}>
+            Undo changes
+          </button>
+        </div>
+      )}
     </fieldset>
   );
 }

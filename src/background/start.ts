@@ -266,6 +266,16 @@ export function startBackground(): void {
     }
   }
 
+  // Someone who has just installed it gets a page to try it on, with the guide over it. An
+  // update opens nothing, and nor does coming back to notes made before.
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason !== 'install') return;
+    void open().then(async ({ store }) => {
+      if ((await store.listProjects()).length) return;
+      await chrome.tabs.create({ url: chrome.runtime.getURL('sample.html') });
+    });
+  });
+
   chrome.runtime.onMessage.addListener((raw, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return false;
     const fail = (error: unknown) =>

@@ -1,56 +1,189 @@
 /*
- * The colours of a proof-reader's desk: graphite for everything that is only there to be read,
- * a red-and-blue pencil for the marks. Blue marks a change and whatever is active, red marks
- * something broken, graphite marks a question. Green is kept for one thing: it is done.
+ * One ink, one paper, and one blue. Ink is for words and for the button that matters. Blue is
+ * only for what DOMNote points at: the line around a part, its number, a link. Red says that
+ * something needs attention. Everything else is a shade of grey.
  */
 :root,
 .layer {
   --paper: #ffffff;
-  --desk: #f3f4f3;
-  --well: #e9ebea;
-  --picked: #ffffff;
-  --ink: #1a1c1e;
-  --lead: #565c60;
-  --line: #dadddb;
-  --edge: #b4bab7;
-  --blue: #1b50cf;
-  --blue-solid: #1f55d9;
-  --blue-wash: #e6edfc;
-  --red: #b92c1a;
-  --red-solid: #c43420;
-  --red-wash: #fbe8e4;
-  --green: #1a6f46;
-  --green-wash: #dff2e8;
-  --amber: #7d5200;
-  --amber-wash: #fbefd3;
-  --graphite-solid: #42484c;
-  --on-solid: #ffffff;
-  --shadow: 0 1px 2px rgb(18 20 22 / 0.16), 0 10px 30px rgb(18 20 22 / 0.22);
+  --well: #f5f5f4;
+  --hover: #eeeeec;
+  --ink: #181818;
+  --lead: #686866;
+  --line: #ebebe9;
+  --edge: #d3d3d0;
+  --main: #181818;
+  --on-main: #ffffff;
+  --blue: #2257d6;
+  --red: #b3261e;
+  --shadow: 0 0 0 1px rgb(0 0 0 / 0.07), 0 8px 28px rgb(0 0 0 / 0.14);
   --type: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --code: ui-monospace, SFMono-Regular, Menlo, Consolas, "Ubuntu Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root,
   .layer {
-    --paper: #1d1f21;
-    --desk: #141617;
-    --well: #2a2d2f;
-    --picked: #44494c;
-    --ink: #eceeed;
-    --lead: #a5acab;
-    --line: #313537;
-    --edge: #545b5e;
-    --blue: #8fb2ff;
-    --blue-solid: #2a61e6;
-    --blue-wash: #1d2a47;
-    --red: #ff9a87;
-    --red-solid: #c43420;
-    --red-wash: #43211b;
-    --green: #74d3a0;
-    --green-wash: #17362a;
-    --amber: #f0c263;
-    --amber-wash: #3a2d10;
-    --graphite-solid: #5a6266;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 34px rgb(0 0 0 / 0.55);
+    --paper: #191a1b;
+    --well: #242526;
+    --hover: #2d2e30;
+    --ink: #ededec;
+    --lead: #a0a1a2;
+    --line: #2b2c2e;
+    --edge: #444648;
+    --main: #ededec;
+    --on-main: #181818;
+    --blue: #8db1ff;
+    --red: #ff9388;
+    --shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 32px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* ---- The same on the page and in the side panel ---- */
+
+button,
+select,
+textarea,
+input {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.icon,
+.logo {
+  display: block;
+  flex: none;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled),
+.btn[aria-expanded="true"] {
+  background: var(--hover);
+}
+.btn[aria-pressed="true"] {
+  background: var(--hover);
+}
+.btn.quiet {
+  color: var(--lead);
+}
+.btn.quiet:hover:not(:disabled),
+.btn.quiet[aria-expanded="true"],
+.btn.quiet[aria-pressed="true"] {
+  color: var(--ink);
+}
+.btn.square {
+  width: 32px;
+  padding: 0;
+}
+.btn.main {
+  padding: 0 16px;
+  background: var(--main);
+  color: var(--on-main);
+  font-weight: 600;
+}
+.btn.main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--main) 86%, var(--paper));
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.menu {
+  position: fixed;
+  z-index: 9;
+  min-width: 196px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 5px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  text-align: left;
+  pointer-events: auto;
+}
+.menu button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.menu button.danger {
+  color: var(--red);
+}
+.menu .text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.menu .icon {
+  margin-top: 1px;
+}
+.menu small {
+  display: block;
+  color: var(--lead);
+  font-size: 12px;
+}
+.menu hr {
+  margin: 5px 10px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.menu p {
+  margin: 0;
+  padding: 7px 10px 8px;
+  color: var(--lead);
+  font-size: 12px;
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--main);
+  cursor: pointer;
+}
+@media (forced-colors: active) {
+  .btn,
+  .menu {
+    border: 1px solid;
+  }
+  .menu button:focus-visible {
+    outline: 2px solid;
   }
 }
