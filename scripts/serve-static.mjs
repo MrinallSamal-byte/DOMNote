@@ -14,6 +14,8 @@ const types = {
 
 createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+  // Never answered, as an advert or a counter on a real page can be.
+  if (path.startsWith('/never')) return;
   let file = join(root, normalize(path));
   if (file !== root && !file.startsWith(root + sep)) {
     response.writeHead(403).end();

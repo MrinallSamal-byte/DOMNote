@@ -208,9 +208,10 @@ export function createOverlay() {
     },
   });
 
-  /** A frame that finishes loading can turn out to be of another site. */
+  /** A frame that finishes loading can turn out to be of another site, or shows a new page. */
   function frameLoaded() {
     framesOld = true;
+    picker?.rescan();
     scheduleRedraw();
   }
 
@@ -319,6 +320,7 @@ export function createOverlay() {
     });
     // A frame that finishes loading changes nothing in the document, yet may need a cover.
     document.addEventListener('load', frameLoaded, true);
+    document.addEventListener('readystatechange', scheduleAttach);
     observer.observe(document.documentElement, {
       subtree: true,
       childList: true,
@@ -355,6 +357,7 @@ export function createOverlay() {
     picker?.stop();
     observer?.disconnect();
     document.removeEventListener('load', frameLoaded, true);
+    document.removeEventListener('readystatechange', scheduleAttach);
     for (const timer of timers) clearInterval(timer);
     clearTimeout(attachTimer);
     window.removeEventListener('popstate', checkRoute);
@@ -437,7 +440,9 @@ export function createOverlay() {
       if (note.places.length === 0) continue;
       const result = attacher(note);
       found.set(note.id, result);
-      if (note.attach !== result.state) {
+      // While the page is still coming in, a part that is not there yet is not lost.
+      const early = result.state === 'lost' && document.readyState === 'loading';
+      if (note.attach !== result.state && !early) {
         note.attach = result.state;
         quietly({ type: 'note/patch', id: note.id, attach: result.state });
       }

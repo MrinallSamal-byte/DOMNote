@@ -245,6 +245,15 @@ async function run(site: Site): Promise<Report> {
       }
       await page.waitForTimeout(60);
       const url = page.url();
+      // A frame that is written anew forgets the listener above, so what shows is read here too.
+      await page.evaluate(() => {
+        const root = document.querySelector('domnote-overlay')?.shadowRoot;
+        const r = root?.querySelector('.outline.hover')?.getBoundingClientRect();
+        (window as unknown as { shown: unknown }).shown = {
+          tag: root?.querySelector('.tag')?.textContent ?? '',
+          ...(r ? { at: { x: r.x, y: r.y, width: r.width, height: r.height } } : {}),
+        };
+      });
       await page.mouse.click(x, y);
       await hold(page, false);
       report.picks++;

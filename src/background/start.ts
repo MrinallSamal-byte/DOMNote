@@ -85,20 +85,19 @@ async function start(tabId: number, picking: boolean): Promise<OkReply> {
       await platform.send(tabId, { type: 'overlay/start', picking });
       return { ok: true };
     }
-    await chrome.scripting
+    // The frames are not waited for: Chrome answers only when the last of them has loaded, and
+    // an advert may never do so.
+    void chrome.scripting
       .executeScript({
         target: { tabId, allFrames: true },
         world: 'MAIN',
         files: ['page-probe.js'],
       })
-      .catch(() =>
-        chrome.scripting.executeScript({
-          target: { tabId },
-          world: 'MAIN',
-          files: ['page-probe.js'],
-        }),
-      );
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['overlay.js'] });
+      .catch(() => undefined);
+    // Straight away, for the same reason: whoever presses the icon sees the page already.
+    const page = { target: { tabId }, injectImmediately: true };
+    await chrome.scripting.executeScript({ ...page, world: 'MAIN', files: ['page-probe.js'] });
+    await chrome.scripting.executeScript({ ...page, files: ['overlay.js'] });
     await platform.send(tabId, { type: 'overlay/start', picking });
     return { ok: true };
   } catch (error) {
@@ -139,7 +138,8 @@ function loaded(tabId: number): Promise<void> {
     const listen = (id: number, change: { status?: string }) => {
       if (id === tabId && change.status === 'complete') done();
     };
-    const timer = setTimeout(done, 15_000);
+    // A page with a part that never loads is used as it is by then.
+    const timer = setTimeout(done, 6000);
     chrome.tabs.onUpdated.addListener(listen);
   });
 }
@@ -324,9 +324,20 @@ export function startBackground(): void {
   });
 
   // A new page in a tab DOMNote was on, or on a site that is always on.
+  const slow = new Map<number, symbol>();
   chrome.tabs.onUpdated.addListener((tabId, change) => {
-    if (change.status !== 'complete') return;
+    if (!change.status) return;
+    const turn = Symbol();
+    slow.set(tabId, turn);
     void (async () => {
+      if (change.status === 'loading') {
+        // A page can wait for ever for one picture or advert. After a while it is used anyway.
+        for (let i = 0; i < 6; i++) {
+          await platform.wait(1500);
+          if (slow.get(tabId) !== turn) return;
+          if (!(await chrome.tabs.get(tabId)).pendingUrl) break;
+        }
+      }
       const state = await platform.getTab(tabId);
       // The sample page starts its own overlay.
       if (isOwnPage(state?.url)) return;
@@ -347,6 +358,7 @@ export function startBackground(): void {
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
+    slow.delete(tabId);
     void chrome.storage.session.remove([tabKey(tabId), `problem:${tabId}`]);
   });
 }

@@ -38,24 +38,34 @@ export class Loaded {
   }
 
   /** Presses the round arrow on the extension's card at chrome://extensions. */
-  async reloaded(): Promise<Loaded> {
+  async reloaded(version: string): Promise<Loaded> {
     const list = await this.context.newPage();
     await list.goto('chrome://extensions');
-    const state = await list.evaluate(async (id) => {
+    type Info = { state: string; version: string };
+    // Everyone who loads an unzipped folder has "Developer mode" on. Without it Chrome would
+    // switch the extension off at the reload.
+    await list.evaluate((id) => {
       const { developerPrivate } = chrome as unknown as {
         developerPrivate: {
+          updateProfileConfiguration: (update: object) => Promise<void>;
           reload: (id: string, options: object) => Promise<unknown>;
-          getExtensionInfo: (id: string) => Promise<{ state: string; version: string }>;
         };
       };
-      const problem = await developerPrivate
-        .reload(id, { failQuietly: true, populateErrorForUnpacked: true })
-        .catch((error: unknown) => String(error));
-      const info = await developerPrivate.getExtensionInfo(id);
-      return { problem: problem ?? null, state: info.state, version: info.version };
+      void developerPrivate
+        .updateProfileConfiguration({ inDeveloperMode: true })
+        .then(() => developerPrivate.reload(id, { failQuietly: true }));
     }, this.id);
-    console.log(`reloaded: ${JSON.stringify(state)}`);
-    expect(state).toMatchObject({ problem: null, state: 'ENABLED' });
+    const info = () =>
+      list.evaluate((id) => {
+        const { developerPrivate } = chrome as unknown as {
+          developerPrivate: { getExtensionInfo: (id: string) => Promise<Info> };
+        };
+        return developerPrivate
+          .getExtensionInfo(id)
+          .then(({ state, version }) => `${state} ${version}`)
+          .catch((error: unknown) => String(error));
+      }, this.id);
+    await expect.poll(info, { timeout: 20_000 }).toBe(`ENABLED ${version}`);
     await list.close();
     const panel = await this.context.newPage();
     await panel.goto(`chrome-extension://${this.id}/sidepanel.html`);

@@ -378,6 +378,68 @@ test('a frame inside a frame, and what lies on top of a frame, are outlined and 
   expect(places[2]?.selector).not.toContain('>>>');
 });
 
+test('a frame that shows something new stays pickable, and its links stay put', async ({
+  fake,
+  page,
+}) => {
+  await fake.open(`${HTML}/index.html`, false);
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'advert';
+    frame.style.cssText = 'position:fixed;left:200px;top:100px;width:400px;height:200px';
+    document.body.append(frame);
+  });
+  const frame = page.frameLocator('#advert');
+  const outline = page.locator('domnote-overlay .outline.hover');
+  /** The link, once picked, must be noted and must not have been followed. */
+  const pickLink = async (words: string) => {
+    await page.mouse.move(700, 500);
+    await page.keyboard.down('Alt');
+    await page.keyboard.down('Shift');
+    const box = await frame.getByRole('link', { name: words }).boundingBox();
+    if (!box) throw new Error('no link');
+    await page.mouse.move(box.x + 5, box.y + 5, { steps: 3 });
+    await expect(page.locator('domnote-overlay .tag')).toContainText(words);
+    await expect(outline).toHaveCount(1);
+    await page.mouse.click(box.x + 5, box.y + 5);
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Alt');
+    await fake.write(words);
+    await expect(frame.getByRole('link', { name: words })).toBeVisible();
+  };
+  // Written by a script, as adverts are, which makes the frame forget who listened. Twice, for
+  // an advert that is replaced by the next.
+  for (const words of ['First offer', 'Second offer']) {
+    await page.evaluate((text) => {
+      const inner = (document.querySelector('#advert') as HTMLIFrameElement).contentDocument;
+      inner?.open();
+      inner?.write(`<body><a href="/cart.html">${text}</a></body>`);
+      inner?.close();
+    }, words);
+    await pickLink(words);
+  }
+  // Written without an end, so that no "loaded" is ever heard, while the mouse is outside.
+  await page.evaluate(() => {
+    const inner = (document.querySelector('#advert') as HTMLIFrameElement).contentDocument;
+    inner?.open();
+    inner?.write('<body><a href="/cart.html">Third offer</a>');
+  });
+  await pickLink('Third offer');
+  // And another page of the same site.
+  await page.locator('#advert').evaluate((el) => {
+    (el as HTMLIFrameElement).src = '/frame.html';
+  });
+  await expect(frame.getByRole('button', { name: 'Read more' })).toBeVisible();
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await frame.getByRole('button', { name: 'Read more' }).click();
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
+  await fake.write('On the new page.');
+  const notes = await fake.notes();
+  expect(notes.map((n) => n.places[0]?.tag)).toEqual(['a', 'a', 'a', 'button']);
+});
+
 test('a refresh does not bring back a DOMNote that was closed', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.getByRole('button', { name: 'Done' }).click();

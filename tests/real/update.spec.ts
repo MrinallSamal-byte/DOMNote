@@ -1,6 +1,6 @@
 // Someone who used an earlier version unzips the new one into the same folder and presses
 // reload. Done here with the real builds of those versions, in the same browser profile.
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -49,10 +49,9 @@ for (const version of ['0.2.0', '0.3.0']) {
       // With Chrome still open, as in the instructions.
       rmSync(folder, { recursive: true });
       cpSync(resolve('.output-test/chrome-mv3'), folder, { recursive: true });
-      ext = await ext.reloaded();
-      expect(await ext.panel.evaluate(() => chrome.runtime.getManifest().version)).not.toBe(
-        version,
-      );
+      const now = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
+      expect(now).not.toBe(version);
+      ext = await ext.reloaded(now);
       expect(await ext.notes()).toEqual(before);
       expect(ext.welcome()).toBeUndefined();
       await expect(ext.panel.locator('main .note')).toHaveCount(COUNT);

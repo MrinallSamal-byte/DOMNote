@@ -101,7 +101,7 @@ export type Picker = {
 
 export function startPicker(handlers: PickerHandlers): Picker {
   const abort = new AbortController();
-  const listening = new WeakSet<Window>();
+  const listening = new WeakMap<Window, (() => void)[]>();
   let drag: { x: number; y: number } | null = null;
   // A press that was taken keeps the rest of its events, even if the keys are let go.
   let taken = false;
@@ -151,6 +151,7 @@ export function startPicker(handlers: PickerHandlers): Picker {
     const on = handlers.keys(keysOf(event as MouseEvent | KeyboardEvent));
     if (!handlers.holding()) setWords(null);
     if (!on) return;
+    rescan();
     // Picking has just come on: show what is under the mouse, and the words already selected.
     look();
     const selection = window.getSelection();
@@ -177,10 +178,28 @@ export function startPicker(handlers: PickerHandlers): Picker {
     return { x: event.clientX + by.x, y: event.clientY + by.y };
   };
 
+  /**
+   * Can be called again at any time. A frame that loads another page, or is written anew as
+   * adverts are, stays the same window but forgets who was listening. Adding the same listener
+   * twice does nothing, so each call only puts back what is gone.
+   */
   function listen(view: Window) {
-    if (listening.has(view)) return;
-    listening.add(view);
+    const known = listening.get(view);
+    if (known) {
+      for (const add of known) add();
+      return;
+    }
+    const all: (() => void)[] = [];
+    listening.set(view, all);
     const options = { capture: true, signal: abort.signal, passive: false } as const;
+    const hear = <K extends keyof WindowEventMap>(
+      type: K,
+      listener: (event: WindowEventMap[K]) => void,
+    ) => {
+      const add = () => view.addEventListener(type, listener, options);
+      all.push(add);
+      add();
+    };
 
     const block = (event: Event) => {
       // Events made by scripts pass by untouched: the page's own code must keep working,
@@ -280,101 +299,81 @@ export function startPicker(handlers: PickerHandlers): Picker {
       }
       if (event.type === 'dblclick') handlers.doublePick(target);
     };
-    for (const type of BLOCKED) view.addEventListener(type, block, options);
+    for (const type of BLOCKED) hear(type, block);
 
-    view.addEventListener(
-      'pointermove',
-      (event) => {
-        if (event.isTrusted) {
-          mouse = at(event, view);
-          overOwn = isOwnEvent(event);
-        }
-        read(event);
-        const mode = handlers.mode();
-        if (drag && event.isTrusted && event.buttons === 0) drag = null;
-        if (mode === 'element' && drag && event.isTrusted) {
-          const now = at(event, view);
-          dragging ||= Math.hypot(now.x - drag.x, now.y - drag.y) > DRAG;
-          if (dragging) handlers.area(drag, now, false);
-          return;
-        }
-        if (mode === 'area' && drag && event.isTrusted) {
-          handlers.area(drag, at(event, view), false);
-          return;
-        }
-        if (mode !== 'element') return;
-        if (isOwnEvent(event) || (event.altKey && !handlers.holding())) handlers.hover(null);
-        else handlers.hover(seenTarget(event));
-      },
-      options,
-    );
+    hear('pointermove', (event) => {
+      if (event.isTrusted) {
+        mouse = at(event, view);
+        overOwn = isOwnEvent(event);
+      }
+      read(event);
+      const mode = handlers.mode();
+      if (drag && event.isTrusted && event.buttons === 0) drag = null;
+      if (mode === 'element' && drag && event.isTrusted) {
+        const now = at(event, view);
+        dragging ||= Math.hypot(now.x - drag.x, now.y - drag.y) > DRAG;
+        if (dragging) handlers.area(drag, now, false);
+        return;
+      }
+      if (mode === 'area' && drag && event.isTrusted) {
+        handlers.area(drag, at(event, view), false);
+        return;
+      }
+      if (mode !== 'element') return;
+      if (isOwnEvent(event) || (event.altKey && !handlers.holding())) handlers.hover(null);
+      else handlers.hover(seenTarget(event));
+    });
 
-    view.addEventListener(
-      'keydown',
-      (event) => {
-        if (!event.isTrusted) return;
-        read(event);
-        const own = isOwnEvent(event);
-        const used = handlers.key(event, own);
-        if (used) event.preventDefault();
-        // Keys typed into DOMNote must not reach the page's own shortcuts. Stopping here
-        // does not stop the typing itself.
-        if (used || own) event.stopImmediatePropagation();
-      },
-      options,
-    );
+    hear('keydown', (event) => {
+      if (!event.isTrusted) return;
+      read(event);
+      const own = isOwnEvent(event);
+      const used = handlers.key(event, own);
+      if (used) event.preventDefault();
+      // Keys typed into DOMNote must not reach the page's own shortcuts. Stopping here
+      // does not stop the typing itself.
+      if (used || own) event.stopImmediatePropagation();
+    });
     for (const type of ['keyup', 'keypress'] as const) {
-      view.addEventListener(
-        type,
-        (event) => {
-          const before = handlers.holding();
-          read(event);
-          // Letting go of Alt alone would otherwise move the focus to the browser's menu.
-          if (before && !handlers.holding()) event.preventDefault();
-          if (isOwnEvent(event)) event.stopImmediatePropagation();
-        },
-        options,
-      );
+      hear(type, (event) => {
+        const before = handlers.holding();
+        read(event);
+        // Letting go of Alt alone would otherwise move the focus to the browser's menu.
+        if (before && !handlers.holding()) event.preventDefault();
+        if (isOwnEvent(event)) event.stopImmediatePropagation();
+      });
     }
     // A modal on the page must not pull the focus out of the note box.
     for (const type of ['focusin', 'focusout', 'focus'] as const) {
-      view.addEventListener(
-        type,
-        (event) => {
-          const next = (event as FocusEvent).relatedTarget;
-          if (isOwnEvent(event) || (isElement(next) && next.localName === HOST_TAG)) {
-            event.stopImmediatePropagation();
-          }
-        },
-        options,
-      );
+      hear(type, (event) => {
+        const next = (event as FocusEvent).relatedTarget;
+        if (isOwnEvent(event) || (isElement(next) && next.localName === HOST_TAG)) {
+          event.stopImmediatePropagation();
+        }
+      });
     }
     for (const type of FROZEN) {
-      view.addEventListener(
-        type,
-        (event) => {
-          if (handlers.frozen() && !isOwnEvent(event)) event.stopImmediatePropagation();
-        },
-        options,
-      );
+      hear(type, (event) => {
+        if (handlers.frozen() && !isOwnEvent(event)) event.stopImmediatePropagation();
+      });
     }
     // A key let go while another window had the focus is never heard of.
-    view.addEventListener(
-      'blur',
-      (event) => {
-        if (event.target === view) handlers.keys(null);
-      },
-      options,
-    );
-    view.addEventListener(
-      'scroll',
-      () => {
-        look();
-        handlers.scrolled();
-      },
-      options,
-    );
-    view.addEventListener('resize', handlers.scrolled, options);
+    hear('blur', (event) => {
+      if (event.target === view) handlers.keys(null);
+    });
+    hear('scroll', () => {
+      look();
+      handlers.scrolled();
+    });
+    // The mouse goes into a frame. This is heard here before anything is heard in there.
+    hear('pointerover', (event) => {
+      const frame = deepTarget(event);
+      const inner = frame && frameDocument(frame);
+      if (!inner?.defaultView) return;
+      listen(inner.defaultView);
+      listenToFrames(inner);
+    });
+    hear('resize', handlers.scrolled);
   }
 
   function rescan() {
@@ -390,7 +389,7 @@ export function startPicker(handlers: PickerHandlers): Picker {
       listenToFrames(inner);
     }
   }
-  // Frames inside shadow roots are looked for once.
+  // Frames inside shadow roots are looked for once, and again as the mouse goes into them.
   for (const root of allRoots()) {
     const view = 'defaultView' in root ? root.defaultView : null;
     if (view) listen(view);

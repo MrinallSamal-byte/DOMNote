@@ -24,6 +24,8 @@
 - A project file that lacks some of its pictures says how many.
 - The pictures of a brief that was only copied can still be sent.
 - An advert that sits inside a frame of the page is outlined and picked, and so is what a page lays over an advert.
+- An advert that is replaced by the next one stays pickable, and a click with the keys held no longer follows its link.
+- A page where one advert, picture or script never finishes loading no longer keeps DOMNote from starting.
 - Very long pages stay quick: looking for the notes again takes a small share of the time.
 
 ## 0.3.0 (27 December 2026)

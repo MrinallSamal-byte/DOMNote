@@ -31,6 +31,24 @@ async function stopBackground(ext: Loaded): Promise<void> {
   await cdp.detach();
 }
 
+for (const name of ['stuck', 'stuck-halfway']) {
+  test(`a page that never finishes loading works like any other: ${name}.html`, async () => {
+    const ext = await Loaded.launch(profile);
+    const page = await ext.context.newPage();
+    await page.goto(`${HTML}/${name}.html`, { waitUntil: 'commit' });
+    await expect(page.locator('#offer')).toBeVisible();
+    await ext.start(page, false);
+    await page.locator('#offer').click(KEYS);
+    await ext.write(page, 'Say until when.');
+    expect((await ext.picture(1)).imageError).toBeUndefined();
+    // It comes back by itself too, although Chrome never says that the page is ready.
+    await page.reload({ waitUntil: 'commit' });
+    await expect(page.getByRole('button', { name: /Note N1/ })).toBeVisible({ timeout: 15_000 });
+    expect((await ext.notes())[0]?.attach).toBe('attached');
+    await ext.context.close();
+  });
+}
+
 test('six tabs at once: every note is kept, and no number is given twice', async () => {
   test.setTimeout(120_000);
   const ext = await Loaded.launch(profile);
