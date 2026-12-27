@@ -105,6 +105,8 @@ async function run(site: Site): Promise<Report> {
   const from = Date.now();
   const mark = (name: string) => {
     report.took[name] = Math.round((Date.now() - from) / 1000);
+    // Said at once, for a page so long that the test may not come to its end.
+    if (site.slow) console.log(`${site.name}: ${name} after ${report.took[name]} s`);
   };
   const profile = newProfile();
   const ext = await Loaded.launch(profile);
@@ -269,7 +271,16 @@ async function run(site: Site): Promise<Report> {
         y < at.y - 2 ||
         y > at.y + at.height + 2
       ) {
-        report.wrongPicks.push(`${i}: the highlight was not under the mouse`);
+        const under = await page.evaluate(
+          ([px, py]) => {
+            const root = document.querySelector('domnote-overlay')?.shadowRoot;
+            const all = [...(root?.elementsFromPoint(px, py) ?? [])].map((el) => el.className);
+            const names = document.elementsFromPoint(px, py).map((el) => el.localName);
+            return [...all, ...names].slice(0, 9).join(' ');
+          },
+          [x, y] as const,
+        );
+        report.wrongPicks.push(`${i}: the highlight was not under the mouse (${under})`);
       }
       // The same part has the same outline before and after. Its name can differ, when a frame
       // was given a title meanwhile.
@@ -454,7 +465,7 @@ test.describe.configure({ mode: 'default' });
 
 for (const site of mine) {
   test(site.name, async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(site.slow ? 900_000 : 240_000);
     const report = await run(site);
     console.log(`REPORT ${JSON.stringify(report)}`);
     const file = process.env.GITHUB_STEP_SUMMARY;

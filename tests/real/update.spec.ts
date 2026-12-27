@@ -50,6 +50,9 @@ for (const version of ['0.2.0', '0.3.0']) {
       rmSync(folder, { recursive: true });
       cpSync(resolve('.output-test/chrome-mv3'), folder, { recursive: true });
       ext = await ext.reloaded();
+      expect(await ext.panel.evaluate(() => chrome.runtime.getManifest().version)).not.toBe(
+        version,
+      );
       expect(await ext.notes()).toEqual(before);
       expect(ext.welcome()).toBeUndefined();
       await expect(ext.panel.locator('main .note')).toHaveCount(COUNT);

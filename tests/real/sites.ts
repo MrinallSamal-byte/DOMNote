@@ -1,7 +1,7 @@
 // Public pages of many kinds, opened as any visitor opens them: one ordinary page load each,
 // no sign-in, no form sent, nothing changed. A site that turns the browser away is left alone.
 
-export type Site = { name: string; url: string; kind: string };
+export type Site = { name: string; url: string; kind: string; slow?: boolean };
 
 export const SITES: Site[] = [
   { name: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Chair', kind: 'long article' },
@@ -46,6 +46,7 @@ export const SITES: Site[] = [
     name: 'HTML standard',
     url: 'https://html.spec.whatwg.org/',
     kind: 'one of the longest pages there is',
+    slow: true,
   },
   { name: 'GOV.UK', url: 'https://www.gov.uk/', kind: 'government' },
   { name: 'NASA', url: 'https://www.nasa.gov/', kind: 'WordPress, sliders' },

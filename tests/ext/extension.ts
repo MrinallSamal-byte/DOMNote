@@ -39,11 +39,15 @@ export class Loaded {
 
   /** As with the round arrow on the extension's card. Close the pages of this one first. */
   async reloaded(): Promise<Loaded> {
-    const worker = this.context.waitForEvent('serviceworker');
-    await this.panel.evaluate(() => chrome.runtime.reload()).catch(() => undefined);
-    await worker;
+    // Reloading closes the extension's own pages, this one included.
+    await this.panel.evaluate(() => setTimeout(() => chrome.runtime.reload(), 100));
+    await expect.poll(() => this.panel.isClosed(), { timeout: 15_000 }).toBe(true);
     const panel = await this.context.newPage();
-    await panel.goto(`chrome-extension://${this.id}/sidepanel.html`);
+    const address = `chrome-extension://${this.id}/sidepanel.html`;
+    await expect(async () => {
+      await panel.goto(address);
+      await expect(panel.getByRole('main')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
     return new Loaded(this.context, this.id, panel);
   }
 
