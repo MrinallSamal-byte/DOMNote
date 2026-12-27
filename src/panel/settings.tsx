@@ -21,6 +21,11 @@ export function ImportButton() {
       ];
       if (done.skipped) parts.push(`${done.skipped} were already here.`);
       if (done.renumbered) parts.push(`${done.renumbered} got new numbers.`);
+      if (done.noPicture) {
+        parts.push(
+          `${done.noPicture} ${done.noPicture === 1 ? 'picture is' : 'pictures are'} missing from the file.`,
+        );
+      }
       say(parts.join(' '));
       choose(done.projectId);
     } catch (error) {

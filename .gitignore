@@ -1,6 +1,7 @@
 node_modules/
 .output/
 .output-test/
+.old/
 .wxt/
 test-results/
 playwright-report/

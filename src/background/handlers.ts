@@ -179,14 +179,7 @@ export function createHandlers(store: Store, platform: Platform) {
     which: 'before' | 'now',
     image: Omit<StoredImage, 'id' | 'noteId'>,
   ): Promise<void> {
-    try {
-      await store.putImage(noteId, which, image);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-        throw new Error('Storage is full, so the picture was not kept.');
-      }
-      throw error;
-    }
+    await store.putImage(noteId, which, image);
   }
 
   /** Gives a saved note the picture that was taken when its element was picked. */
@@ -280,7 +273,14 @@ export function createHandlers(store: Store, platform: Platform) {
           ...message.draft,
           page: { ...message.draft.page, origin: originOf(sender.url) },
         };
-        const { note, project } = await store.createNote(draft);
+        const made = await store.createNote(draft).catch((error: unknown) => ({
+          ok: false as const,
+          error: isFull(error)
+            ? 'Storage is full, so the note was not saved. Your text is still here.'
+            : 'DOMNote could not save the note. Your text is still here.',
+        }));
+        if ('ok' in made) return made;
+        const { note, project } = made;
         await platform.local.remove(typingKey(sender.url));
         // The page is not kept waiting, and does not need to still be there.
         const shot = message.shot;
@@ -331,7 +331,13 @@ export function startProblem(error: unknown): string {
   return 'Click the DOMNote icon on that tab to start.';
 }
 
+const isFull = (error: unknown) =>
+  error instanceof DOMException && error.name === 'QuotaExceededError';
+
 export function shotProblem(error: unknown): string {
+  if (isFull(error)) {
+    return 'Storage is full, so the picture was not kept.';
+  }
   const text = error instanceof Error ? error.message : String(error);
   if (/activeTab|all_urls|Cannot access|permission/i.test(text)) {
     return 'No picture: click the DOMNote icon on this tab first.';

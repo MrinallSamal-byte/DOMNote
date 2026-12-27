@@ -34,3 +34,29 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           PARTS: 6
+
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build the earlier versions as they were given out
+        run: |
+          for pair in 0.2.0:ef80ef8 0.3.0:0762c7f; do
+            version=${pair%%:*}
+            git worktree add --detach "$RUNNER_TEMP/$version" "${pair##*:}"
+            ln -s "$PWD/node_modules" "$RUNNER_TEMP/$version/node_modules"
+            (cd "$RUNNER_TEMP/$version" && npm run build:test)
+            mkdir -p ".old/$version"
+            cp -r "$RUNNER_TEMP/$version/.output-test/chrome-mv3" ".old/$version/"
+          done
+      - run: npm run build:test
+      - run: npx playwright test -c playwright.real.config.ts update

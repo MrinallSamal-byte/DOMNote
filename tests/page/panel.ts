@@ -74,13 +74,17 @@ export async function projectFile(
   return Buffer.from(file);
 }
 
-export async function openPanel(page: Page, file?: Buffer): Promise<void> {
+export async function openPanel(page: Page, file?: Buffer | string): Promise<void> {
   await page.addInitScript(STUB);
   await page.goto(PANEL);
   if (!file) return;
   await page
     .getByLabel('Import a project file')
-    .setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: file });
+    .setInputFiles(
+      typeof file === 'string'
+        ? file
+        : { name: 'notes.zip', mimeType: 'application/zip', buffer: file },
+    );
   await page.getByRole('button', { name: /^Copy \d+ note/ }).waitFor();
 }
 

@@ -108,5 +108,7 @@ export async function importFile(store: Store, bytes: Uint8Array) {
     const { file: _file, ...rest } = meta;
     return [{ ...rest, bytes: data.slice().buffer }];
   });
-  return store.importProject({ ...read.backup, images });
+  const done = await store.importProject({ ...read.backup, images });
+  // Said aloud: a backup that comes back without its pictures must not look whole.
+  return { ...done, noPicture: read.backup.images.length - images.length };
 }
