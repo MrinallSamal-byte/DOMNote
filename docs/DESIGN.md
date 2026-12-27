@@ -440,7 +440,7 @@ DOMNote itself makes no network request except the same-origin source lookups on
 | `<dialog>` and top-layer elements | Show the overlay as `popover="manual"`, and re-show it when a dialog opens, so that it stays on top. |
 | Focus traps in modal libraries | Stop `focusin` and `keydown` at the shadow host. If the box still loses focus twice, offer "Type in the side panel instead". |
 | Same-origin frames | Pick inside them, adding frame offsets. Record the frame path. |
-| Cross-origin frames, closed shadow roots, canvas | Note the outer element, and say so. A frame of another site keeps its clicks to itself, so while picking a clear cover lies over it. |
+| Cross-origin frames, closed shadow roots, canvas | Note the outer element, and say so. A frame of another site keeps its clicks to itself, so while picking a clear cover lies over it, also where it sits inside a frame of the page, as adverts do. A frame that shows nothing of its own under the mouse is noted as the frame. |
 | Element bigger than the window | Capture the visible part. |
 | Page zoom and high-density screens | Work out the crop from the picture's real width divided by the window width. |
 | Element removed while typing | Save with the data already taken. |

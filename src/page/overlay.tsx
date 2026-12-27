@@ -36,6 +36,7 @@ import {
   HOST_TAG,
   parentOf,
   queryDeep,
+  type Root,
   shadowOf,
   viewportRect,
 } from './dom';
@@ -207,6 +208,12 @@ export function createOverlay() {
     },
   });
 
+  /** A frame that finishes loading can turn out to be of another site. */
+  function frameLoaded() {
+    framesOld = true;
+    scheduleRedraw();
+  }
+
   // ---- The layer ----
 
   /** Above everything, and inside a modal dialog when one is open: the rest is inert then. */
@@ -276,6 +283,7 @@ export function createOverlay() {
       },
       frozen: () => view.value.frozen,
       hover: onHover,
+      sheet: (x, y) => !!shadow?.elementFromPoint(x, y)?.classList.contains('cover'),
       shown: () => (hover?.isConnected && !steered ? hover : null),
       pick: onPick,
       doublePick: onDoublePick,
@@ -302,6 +310,7 @@ export function createOverlay() {
       // Scripts that move things write a style on every frame. That changes where an element
       // is, not which one it is, so the costly steps are left out.
       if (records.every((r) => r.type === 'attributes' && r.attributeName === 'style')) return;
+      framesOld = true;
       placeHost();
       if (records.some((r) => r.type === 'attributes' && r.attributeName === 'open')) raise();
       picker?.rescan();
@@ -309,7 +318,7 @@ export function createOverlay() {
       scheduleAttach();
     });
     // A frame that finishes loading changes nothing in the document, yet may need a cover.
-    document.addEventListener('load', scheduleRedraw, true);
+    document.addEventListener('load', frameLoaded, true);
     observer.observe(document.documentElement, {
       subtree: true,
       childList: true,
@@ -345,7 +354,7 @@ export function createOverlay() {
   function unmount(tell: boolean) {
     picker?.stop();
     observer?.disconnect();
-    document.removeEventListener('load', scheduleRedraw, true);
+    document.removeEventListener('load', frameLoaded, true);
     for (const timer of timers) clearInterval(timer);
     clearTimeout(attachTimer);
     window.removeEventListener('popstate', checkRoute);
@@ -490,6 +499,7 @@ export function createOverlay() {
   function follow() {
     const { box, pins: shown } = view.value;
     if (!box) picker?.look();
+    if (picking() === 'element' && framesDue()) scheduleRedraw();
     const tracked = box ? box.elements : picking() === 'element' && hover ? [hover] : [];
     const moving = [...found.values()].flatMap((f) => (f.element ? [f.element] : []));
     if (!tracked.length && !shown.length && !moving.length) return;
@@ -574,13 +584,40 @@ export function createOverlay() {
 
   function covers(): View['covers'] {
     if (picking() !== 'element') return [];
-    return [...document.querySelectorAll('iframe, frame')]
-      .filter((frame) => !frameDocument(frame))
-      .flatMap((element) => {
-        const r = element.getBoundingClientRect();
-        if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) return [];
-        return [{ element, x: r.x, y: r.y, width: r.width, height: r.height }];
-      });
+    return closedFrames().flatMap((element) => {
+      const r = element.isConnected ? visibleRect(element) : null;
+      if (!r || r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) return [];
+      return [{ element, x: r.x, y: r.y, width: r.width, height: r.height }];
+    });
+  }
+
+  let framesSeen: { at: number; list: Element[] } = { at: Number.NEGATIVE_INFINITY, list: [] };
+  /** The page has gained or lost parts since the frames were looked for. */
+  let framesOld = true;
+  const framesDue = () => framesOld && performance.now() - framesSeen.at > 500;
+  /**
+   * Frames of other sites, wherever they are: an advert is often one inside a frame of the page
+   * itself, and a web component can hold one. Looked for now and then only, since that means
+   * going through the whole page.
+   */
+  function closedFrames(): Element[] {
+    if (framesDue()) {
+      framesOld = false;
+      const long = document.getElementsByTagName('*').length > 50_000;
+      const list: Element[] = [];
+      const visit = (roots: Root[]) => {
+        for (const root of roots) {
+          for (const frame of root.querySelectorAll('iframe, frame')) {
+            const inside = frameDocument(frame);
+            if (!inside) list.push(frame);
+            else if (long) visit([inside]);
+          }
+        }
+      };
+      visit(long ? [document] : allRoots());
+      framesSeen = { at: performance.now(), list };
+    }
+    return framesSeen.list;
   }
 
   /** Says so when only the outside of something can be noted. */
@@ -1630,6 +1667,7 @@ export function createOverlay() {
             class="cover"
             aria-label="Note this frame"
             style={px({ left: c.x, top: c.y, width: c.width, height: c.height })}
+            // With the mouse, the picker hears it. This is for the keyboard.
             onClick={(e) => e.isTrusted && onPick(c.element, false)}
           />
         ))}

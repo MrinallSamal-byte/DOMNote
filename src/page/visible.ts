@@ -167,10 +167,13 @@ export function seenThrough(x: number, y: number, view: Document = document): El
   const box = frame.getBoundingClientRect();
   const sx = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
   const sy = frame.offsetHeight ? box.height / frame.offsetHeight : 1;
-  return (
-    seenThrough((x - box.x) / sx - frame.clientLeft, (y - box.y) / sy - frame.clientTop, inner) ??
-    top
+  const seen = seenThrough(
+    (x - box.x) / sx - frame.clientLeft,
+    (y - box.y) / sy - frame.clientTop,
+    inner,
   );
+  // Where the frame shows nothing of its own, the frame is what a person sees.
+  return seen && seen !== inner.body && seen !== inner.documentElement ? seen : top;
 }
 
 /** True when something else lies over every part of the element that is on screen. */

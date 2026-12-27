@@ -106,7 +106,7 @@ async function run(site: Site): Promise<Report> {
   const mark = (name: string) => {
     report.took[name] = Math.round((Date.now() - from) / 1000);
     // Said at once, for a page so long that the test may not come to its end.
-    if (site.slow) console.log(`${site.name}: ${name} after ${report.took[name]} s`);
+    console.log(`${site.name}: ${name} after ${report.took[name]} s`);
   };
   const profile = newProfile();
   const ext = await Loaded.launch(profile);
@@ -296,7 +296,12 @@ async function run(site: Site): Promise<Report> {
           .locator('header .kindword')
           .textContent({ timeout: 500 })
           .catch(() => '');
-        const shape = `${tag.length} letters shown, ${name.length} picked, a ${kind}`;
+        // DOMNote's own word for a part without words may be shown.
+        const own = (text: string) =>
+          /^(Frame|Block|Section|Picture|Image|Body|Link|Button|List|Drawing)$/.test(text)
+            ? text
+            : `${text.length} letters`;
+        const shape = `${own(tag)} shown, ${own(name)} picked, a ${kind}; ${JSON.stringify([at, kept])}`;
         report.wrongPicks.push(`${i}: another part was picked (${shape})`);
       }
 

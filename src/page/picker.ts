@@ -11,6 +11,8 @@ export type PickerHandlers = {
   mode: () => PickMode;
   frozen: () => boolean;
   hover: (element: Element | null) => void;
+  /** One of the clear sheets over frames is on top at this point. */
+  sheet: (x: number, y: number) => boolean;
   /** What is outlined on the screen at this moment. */
   shown: () => Element | null;
   pick: (element: Element, add: boolean) => void;
@@ -42,7 +44,13 @@ function seenTarget(event: Event): Element | null {
   const { clientX, clientY } = event as MouseEvent;
   // A click made with the keyboard has no place on screen.
   if (!hit || (!clientX && !clientY)) return hit;
-  return seenAt(hit.ownerDocument, clientX, clientY) ?? hit;
+  const page = hit.ownerDocument;
+  // A clear sheet over an advert is heard here, though the advert can be inside a frame.
+  if (page === document) return seenThrough(clientX, clientY) ?? hit;
+  const seen = seenAt(page, clientX, clientY) ?? hit;
+  // Where a frame shows nothing of its own, the frame is what a person sees.
+  const bare = seen === page.body || seen === page.documentElement;
+  return (bare && page.defaultView?.frameElement) || seen;
 }
 
 const BLOCKED = [
@@ -84,9 +92,6 @@ function keysOf(event: MouseEvent | KeyboardEvent): Modifiers {
     : { altKey, shiftKey: down, ctrlKey, metaKey };
 }
 
-const isOwnEvent = (event: Event) =>
-  event.composedPath().some((node) => isElement(node) && node.localName === HOST_TAG);
-
 export type Picker = {
   stop: () => void;
   rescan: () => void;
@@ -109,6 +114,18 @@ export function startPicker(handlers: PickerHandlers): Picker {
   let words: Range | null = null;
   // Over DOMNote's own buttons there is nothing to pick.
   let overOwn = false;
+
+  /**
+   * On DOMNote's own parts. The clear sheets over frames of other sites do not count: they are
+   * only there to hear the mouse, and what is meant is what lies under them.
+   */
+  const isOwnEvent = (event: Event) => {
+    if (!event.composedPath().some((node) => isElement(node) && node.localName === HOST_TAG)) {
+      return false;
+    }
+    const { clientX: x, clientY: y } = event as MouseEvent;
+    return !('clientX' in event) || (!x && !y) || !handlers.sheet(x, y);
+  };
 
   const setWords = (range: Range | null) => {
     if (range === words) return;

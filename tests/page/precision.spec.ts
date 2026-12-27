@@ -215,7 +215,9 @@ test('a clock ticking inside a section does not cost it its picture', async ({ f
     const clock = document.createElement('b');
     document.querySelector('.lead')?.append(clock);
     setInterval(() => {
-      clock.textContent = String(performance.now());
+      // Always as long, as a clock is. A longer text would start a line of its own now and then,
+      // and a part that grows while its picture is taken rightly gets none.
+      clock.textContent = new Date().toISOString().slice(11, 23);
     }, 30);
   });
   await hold(page);

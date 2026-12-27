@@ -332,6 +332,52 @@ test('a frame of another site is noted as a whole, and says so', async ({ fake, 
   expect((await fake.note(1)).places[0]?.tag).toBe('iframe');
 });
 
+test('a frame inside a frame, and what lies on top of a frame, are outlined and picked', async ({
+  fake,
+  page,
+}) => {
+  await fake.open(`${HTML}/index.html`, false);
+  // As adverts are put on news sites: a frame of the page itself that holds one of another site.
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:200px;top:100px;width:600px;height:200px;border:0';
+    document.body.append(frame);
+    const advert = frame.contentDocument?.createElement('iframe') as HTMLIFrameElement;
+    advert.src = 'http://127.0.0.1:4100/frame.html';
+    advert.style.cssText = 'width:500px;height:180px;border:0';
+    frame.contentDocument?.body.append(advert);
+    const button = document.createElement('button');
+    button.textContent = 'Play';
+    button.style.cssText = 'position:fixed;left:380px;top:160px;width:60px;height:40px';
+    document.body.append(button);
+  });
+  await page.waitForTimeout(500);
+  const outline = page.locator('domnote-overlay .outline.hover');
+  const pickAt = async (x: number, y: number, words: string) => {
+    await page.keyboard.down('Alt');
+    await page.keyboard.down('Shift');
+    await page.mouse.move(x, y, { steps: 3 });
+    await expect(outline).toHaveCount(1);
+    await expect(page.locator('domnote-overlay .tag')).toContainText(words);
+    const at = await outline.boundingBox();
+    await page.mouse.click(x, y);
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Alt');
+    await fake.write('Here.');
+    return at;
+  };
+  const inner = await pickAt(300, 250, 'Frame');
+  const play = await pickAt(410, 180, 'Play');
+  // The rim of the outer frame, where it shows nothing of its own.
+  await pickAt(780, 290, 'Frame');
+  expect(inner?.width).toBeCloseTo(500, -1);
+  expect(play?.width).toBeCloseTo(60, 0);
+  const places = (await fake.notes()).map((n) => n.places[0]);
+  expect(places.map((p) => p?.tag)).toEqual(['iframe', 'button', 'iframe']);
+  expect(places[0]?.selector).toContain('>>>');
+  expect(places[2]?.selector).not.toContain('>>>');
+});
+
 test('a refresh does not bring back a DOMNote that was closed', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.getByRole('button', { name: 'Done' }).click();
