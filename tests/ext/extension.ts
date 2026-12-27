@@ -37,17 +37,28 @@ export class Loaded {
     return loaded;
   }
 
-  /** As with the round arrow on the extension's card. Close the pages of this one first. */
+  /** Presses the round arrow on the extension's card at chrome://extensions. */
   async reloaded(): Promise<Loaded> {
-    // Reloading closes the extension's own pages, this one included.
-    await this.panel.evaluate(() => setTimeout(() => chrome.runtime.reload(), 100));
-    await expect.poll(() => this.panel.isClosed(), { timeout: 15_000 }).toBe(true);
+    const list = await this.context.newPage();
+    await list.goto('chrome://extensions');
+    const state = await list.evaluate(async (id) => {
+      const { developerPrivate } = chrome as unknown as {
+        developerPrivate: {
+          reload: (id: string, options: object) => Promise<unknown>;
+          getExtensionInfo: (id: string) => Promise<{ state: string; version: string }>;
+        };
+      };
+      const problem = await developerPrivate
+        .reload(id, { failQuietly: true, populateErrorForUnpacked: true })
+        .catch((error: unknown) => String(error));
+      const info = await developerPrivate.getExtensionInfo(id);
+      return { problem: problem ?? null, state: info.state, version: info.version };
+    }, this.id);
+    console.log(`reloaded: ${JSON.stringify(state)}`);
+    expect(state).toMatchObject({ problem: null, state: 'ENABLED' });
+    await list.close();
     const panel = await this.context.newPage();
-    const address = `chrome-extension://${this.id}/sidepanel.html`;
-    await expect(async () => {
-      await panel.goto(address);
-      await expect(panel.getByRole('main')).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 30_000 });
+    await panel.goto(`chrome-extension://${this.id}/sidepanel.html`);
     return new Loaded(this.context, this.id, panel);
   }
 
