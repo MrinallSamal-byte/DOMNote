@@ -189,11 +189,11 @@ Earlier runs of it found these faults, each now with a test on a fixture page or
 3. An advert inside a frame of the page showed no outline.
 4. On very long pages, looking for the notes again took up to half a second at every change.
 
-**Heavy use.** 1,000 notes with 60 MB of pictures: opened in 1.4 s, searched in 0.1 s, copied in 2.0 s, backed up in 2.1 s. 120 picks in a row left nothing behind in memory. 150 project files damaged at random harmed nothing. Six tabs saving at once, a sleeping background, a browser closed in the middle of a sentence and full storage lose no saved note.
+**Heavy use.** 1,000 notes with 60 MB of pictures: opened in 1.4 s, searched in 0.1 s, copied in 2.0 s, backed up in 2.1 s. 120 picks in a row left nothing behind in memory. 150 project files damaged at random harmed nothing that was there, but one kind of damage could bring in garbled words, because the unpacking did not compare the check sums. Now it does, and such a file is refused. Six tabs saving at once, a sleeping background, a browser closed in the middle of a sentence and full storage lose no saved note.
 
 **Updating.** 60 notes made with the real builds of 0.2.0 and of 0.3.0, then the new files put into the same folder and the extension reloaded with Chrome open: every note and picture equal to before, numbers going on at 61, pins back on the page, no guide.
 
-Seen passing on commit 02de155, in GitHub Actions: 172 unit tests, 166 page tests, 20 extension tests, the 36 sites and both updates. The unit and page tests also passed here.
+Seen passing in GitHub Actions: 175 unit tests, 166 page tests and 20 extension tests, and on commit 02de155 the 36 sites and both updates. The unit and page tests also passed here.
 
 **Not tried:** the user's own site, Windows, a Mac, Edge, Brave, Chrome's own permission prompts, a real click on the icon and the real `Alt+N`. Pages behind a sign-in were not opened. Frames of other sites can only be noted as a whole. Nothing was sent to the Chrome Web Store.
 

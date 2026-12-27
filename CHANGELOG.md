@@ -21,6 +21,7 @@
 - A part that jumps away and back while its picture is taken no longer gets a wrong picture.
 - The note box no longer runs after a part that keeps moving.
 - With storage full, a note that cannot be saved says so in plain words and keeps your text.
+- A damaged project file is refused, instead of bringing in garbled words. A damaged picture in it stays out and is counted.
 - A project file that lacks some of its pictures says how many.
 - The pictures of a brief that was only copied can still be sent.
 - An advert that sits inside a frame of the page is outlined and picked, and so is what a page lays over an advert.

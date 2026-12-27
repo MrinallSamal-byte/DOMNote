@@ -3,6 +3,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { BACKUP_VERSION, type Backup, readBackup } from '../core/backup';
 import type { Brief, Note } from '../core/schema';
+import { soundFiles } from '../core/zip';
 import type { Store, StoredImage } from '../store/db';
 
 const MAX_FILE = 30 * 1024 * 1024;
@@ -100,11 +101,16 @@ export async function importFile(store: Store, bytes: Uint8Array) {
   }
   const json = files['project.json'];
   if (!json) throw new Error('That is not a DOMNote project file.');
+  const sound = soundFiles(bytes, files);
+  if (!sound.has('project.json')) {
+    throw new Error('That file is damaged and could not be opened.');
+  }
   const read = readBackup(strFromU8(json));
   if (!read.ok) throw new Error(read.reason);
   const images: StoredImage[] = read.backup.images.flatMap((meta) => {
     const data = files[meta.file];
-    if (!data) return [];
+    // A damaged picture stays out and is counted. The notes themselves are whole.
+    if (!data || !sound.has(meta.file)) return [];
     const { file: _file, ...rest } = meta;
     return [{ ...rest, bytes: data.slice().buffer }];
   });

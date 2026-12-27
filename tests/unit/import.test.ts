@@ -3,6 +3,7 @@
 import 'fake-indexeddb/auto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { crc32 } from '../../src/core/zip';
 import { backupFile, importFile } from '../../src/panel/files';
 import { openStore, type Store } from '../../src/store/db';
 import { draft, place, seeded } from './helpers';
@@ -52,7 +53,7 @@ describe('damaged project files', () => {
     const reasons = new Set<string>();
     for (let round = 0; round < 150; round++) {
       const store = await fresh();
-      await withNotes(store, 'Mine', 2);
+      const mine = await withNotes(store, 'Mine', 2);
       const before = await everything(store);
       const bad = good.slice(0, round % 3 ? good.length : Math.floor(random() * good.length));
       for (let i = 0; i < 1 + (round % 6); i++) {
@@ -63,8 +64,7 @@ describe('damaged project files', () => {
         reasons.add(reason);
         expect(await everything(store)).toBe(before);
       } else {
-        const [project] = await store.listProjects();
-        const { notes, broken } = await store.listNotes(project?.id ?? '');
+        const { notes, broken } = await store.listNotes(mine);
         expect(broken).toBe(0);
         // Mine are still there under their own numbers.
         expect(notes.slice(0, 2).map((n) => [n.number, n.remark])).toEqual([
@@ -72,6 +72,13 @@ describe('damaged project files', () => {
           [2, 'Mine 1'],
         ]);
         expect(new Set(notes.map((n) => n.number)).size).toBe(notes.length);
+        // And what came in says what it said when it was saved, not something garbled.
+        const projects = await store.listProjects();
+        const all = await Promise.all(projects.map((p) => store.listNotes(p.id)));
+        const words = all.flatMap((p) => p.notes.map((n) => n.remark));
+        expect(words.filter((w) => !/^Mine [01]$/.test(w)).sort()).toEqual(
+          [0, 1, 2, 3].map((i) => `From the file ${i}`),
+        );
       }
       store.close();
     }
@@ -130,6 +137,41 @@ describe('damaged project files', () => {
     expect(new Set(notes.map((n) => n.remark)).size).toBe(4);
     store.close();
     other.close();
+  });
+
+  it('a file with one garbled letter is refused, though it would still read', async () => {
+    // Kept as it is in the file, not packed, so that a letter can be changed in place.
+    const other = await fresh();
+    const files = unzipSync(await backupFile(other, await withNotes(other, 'From the file')));
+    const bytes = zipSync(files, { level: 0 });
+    const where = new TextDecoder('latin1').decode(bytes).indexOf('From the file 2');
+    expect(where).toBeGreaterThan(0);
+    const store = await fresh();
+    expect(await tryIt(store, bytes)).toBe('');
+    bytes[where] = 'P'.charCodeAt(0);
+    const second = await fresh();
+    expect(await tryIt(second, bytes)).toBe('That file is damaged and could not be opened.');
+    expect(await second.listProjects()).toEqual([]);
+    for (const s of [store, second, other]) s.close();
+  });
+
+  it('a garbled picture stays out, and is counted', async () => {
+    const other = await fresh();
+    const files = unzipSync(await backupFile(other, await withNotes(other, 'From the file')));
+    const bytes = zipSync(files, { level: 0 });
+    // The second picture is 64 times the number 2.
+    const where = bytes.findIndex((_, i) => bytes.subarray(i, i + 64).every((b) => b === 2));
+    expect(where).toBeGreaterThan(0);
+    bytes[where + 5] = 9;
+    const store = await fresh();
+    expect(await importFile(store, bytes)).toMatchObject({ added: 4, noPicture: 1 });
+    store.close();
+    other.close();
+  });
+
+  it('the check sum is the one zip files use', () => {
+    // The published check value of CRC-32.
+    expect(crc32(strToU8('123456789'))).toBe(0xcbf43926);
   });
 
   it('says so when a picture is missing from the file', async () => {
