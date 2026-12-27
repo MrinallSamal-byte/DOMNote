@@ -37,6 +37,16 @@ export class Loaded {
     return loaded;
   }
 
+  /** As with the round arrow on the extension's card. Close the pages of this one first. */
+  async reloaded(): Promise<Loaded> {
+    const worker = this.context.waitForEvent('serviceworker');
+    await this.panel.evaluate(() => chrome.runtime.reload()).catch(() => undefined);
+    await worker;
+    const panel = await this.context.newPage();
+    await panel.goto(`chrome-extension://${this.id}/sidepanel.html`);
+    return new Loaded(this.context, this.id, panel);
+  }
+
   /** The page that opens after installing. */
   welcome = (): Page | undefined =>
     this.context.pages().find((page) => page.url().endsWith('/sample.html'));

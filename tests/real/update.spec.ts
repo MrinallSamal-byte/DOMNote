@@ -45,11 +45,11 @@ for (const version of ['0.2.0', '0.3.0']) {
       await ext.picture(COUNT);
       const before = await ext.notes();
       expect(before).toHaveLength(COUNT);
-      await ext.context.close();
 
+      // With Chrome still open, as in the instructions.
       rmSync(folder, { recursive: true });
       cpSync(resolve('.output-test/chrome-mv3'), folder, { recursive: true });
-      ext = await Loaded.launch(profile, folder, { guide: true });
+      ext = await ext.reloaded();
       expect(await ext.notes()).toEqual(before);
       expect(ext.welcome()).toBeUndefined();
       await expect(ext.panel.locator('main .note')).toHaveCount(COUNT);

@@ -157,9 +157,10 @@ export const helloReplySchema = z.object({
   hold: z.enum(HOLD_KEYS),
   keepPicking: z.boolean(),
   dock: z.enum(DOCK_PLACES),
-  guide: z.enum(GUIDE),
+  // Neither is worth losing sight of the notes for.
+  guide: z.enum(GUIDE).catch('done'),
   /** A note has been made before, on any site. */
-  learned: z.boolean(),
+  learned: z.boolean().catch(true),
   notes: z.array(noteSchema),
   typing: typingSchema.optional(),
 });

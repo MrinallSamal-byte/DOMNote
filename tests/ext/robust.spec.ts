@@ -16,13 +16,19 @@ test.afterEach(() => dropProfile(profile));
 const box = (page: Page) => page.getByRole('dialog', { name: 'New note' });
 
 /** As Chrome does by itself after half a minute without work. */
-async function stopBackground(ext: Loaded, page: Page): Promise<void> {
-  const cdp = await ext.context.newCDPSession(page);
-  const worker = ext.context.serviceWorkers()[0];
-  await cdp.send('ServiceWorker.enable');
-  await cdp.send('ServiceWorker.stopAllWorkers');
+async function stopBackground(ext: Loaded): Promise<void> {
+  const browser = ext.context.browser();
+  if (!browser) throw new Error('no browser');
+  const cdp = await browser.newBrowserCDPSession();
+  const find = async () =>
+    (await cdp.send('Target.getTargets')).targetInfos.find(
+      (t) => t.type === 'service_worker' && t.url.includes(ext.id),
+    );
+  const target = await find();
+  if (!target) throw new Error('no background');
+  await cdp.send('Target.closeTarget', { targetId: target.targetId });
+  await expect.poll(async () => (await find())?.targetId).not.toBe(target.targetId);
   await cdp.detach();
-  if (worker) await expect.poll(() => ext.context.serviceWorkers().length).toBe(0);
 }
 
 test('six tabs at once: every note is kept, and no number is given twice', async () => {
@@ -30,7 +36,7 @@ test('six tabs at once: every note is kept, and no number is given twice', async
   const ext = await Loaded.launch(profile);
   const tabs: Page[] = [];
   for (let i = 0; i < 6; i++) {
-    tabs.push(await ext.open(`${HTML}/${i % 2 ? 'cart' : 'index'}.html`, false));
+    tabs.push(await ext.open(`${HTML}/${i % 2 ? 'cart' : 'index'}.html?tab=${i}`, false));
   }
   for (const [i, tab] of tabs.entries()) {
     await tab.bringToFront();
@@ -55,12 +61,12 @@ test('the background is put to sleep while a note is being written', async () =>
   const page = await ext.open(`${HTML}/index.html`, false);
   await page.locator(BUY).click(KEYS);
   await box(page).getByRole('textbox', { name: 'Your note' }).fill('Written before the nap.');
-  await stopBackground(ext, ext.panel);
+  await stopBackground(ext);
   await box(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(box(page)).toBeHidden();
   const note = await ext.picture(1);
   expect(note.remark).toBe('Written before the nap.');
-  await stopBackground(ext, ext.panel);
+  await stopBackground(ext);
   await page.locator('h1').click(KEYS);
   await ext.write(page, 'And another after it.');
   expect((await ext.notes()).map((n) => n.number)).toEqual([1, 2]);
