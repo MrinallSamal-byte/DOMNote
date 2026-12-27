@@ -98,7 +98,7 @@ test('a tried size is recorded, pictured as it was, and undone', async () => {
   await box.getByRole('button', { name: 'Try changes' }).click();
   await box.getByLabel('Text size').fill('26');
   await expect(buy).toHaveCSS('font-size', '26px');
-  await box.getByRole('button', { name: 'Save note' }).click();
+  await box.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(box).toBeHidden();
   const note = await ext.picture(1);
   expect(note.imageError).toBeUndefined();
@@ -123,4 +123,26 @@ test('the bar on the page opens the real side panel', async () => {
   await page.getByRole('button', { name: /Open the DOMNote side panel/ }).click();
   await expect.poll(open).toBe(1);
   await ext.context.close();
+});
+
+test('someone who has just installed it gets a page to try, with the guide over it', async () => {
+  const ext = await Loaded.launch(profile, undefined, { guide: true });
+  await expect.poll(() => !!ext.welcome(), { timeout: 10_000 }).toBe(true);
+  const page = ext.welcome() as Page;
+  await page.bringToFront();
+  const guide = page.getByRole('region', { name: 'How DOMNote works' });
+  await expect(guide).toContainText('1 of 4');
+  await page.getByRole('heading', { name: 'Pro' }).click(KEYS);
+  await expect(guide).toContainText('3 of 4');
+  await ext.write(page, 'First one.');
+  await expect(guide).toContainText('4 of 4');
+  await guide.getByRole('button', { name: 'Got it' }).click();
+  await ext.context.close();
+
+  // The next start opens nothing and teaches nothing: there are notes now.
+  const again = await Loaded.launch(profile, undefined, { guide: true });
+  const site = await again.open(`${HTML}/index.html`, false);
+  await expect(site.getByRole('region', { name: 'How DOMNote works' })).toBeHidden();
+  expect(again.welcome()).toBeUndefined();
+  await again.context.close();
 });

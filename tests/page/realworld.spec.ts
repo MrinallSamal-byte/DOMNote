@@ -32,7 +32,7 @@ test('a note left open while moving on keeps the view it was made on', async ({ 
   await fake.box.getByRole('textbox', { name: 'Your note' }).fill('Say "Save".');
   await page.getByRole('link', { name: 'Reports' }).click();
   await expect(fake.box).toContainText('Your note keeps what you picked');
-  await fake.box.getByRole('button', { name: 'Save note' }).click();
+  await fake.box.getByRole('button', { name: 'Save', exact: true }).click();
   const note = await fake.note(1);
   expect(note.page.routeKey).toBe('/app.html');
   expect(note.places[0]?.text).toBe('Save changes');
@@ -66,7 +66,7 @@ test('colours written in newer ways are read as hex and recorded', async ({ fake
   await expect(colour).not.toHaveValue('#000000');
   const was = await colour.inputValue();
   await colour.fill('#aa0000');
-  await fake.box.getByRole('button', { name: 'Save note' }).click();
+  await fake.box.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await fake.note(1)).tried).toEqual([{ property: 'color', from: was, to: '#aa0000' }]);
 });
 
@@ -83,7 +83,11 @@ test('the note box can be dragged out of the way', async ({ fake, page }) => {
   await page.mouse.up();
   const after = await fake.box.boundingBox();
   expect((after?.x ?? 0) - before.x).toBeCloseTo(300, -1);
-  // Still there to save.
+  // Letting go is no press on the name, but a press still is one.
+  await expect(page.getByRole('menu')).toBeHidden();
+  await fake.which.click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
   await fake.write('Moved.');
 });
 

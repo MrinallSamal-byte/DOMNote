@@ -5,7 +5,7 @@ import type { NoteDraft, Place } from '../../src/core/schema';
 import { draft, place } from '../unit/helpers';
 import { expect, test } from './fixtures';
 import { HTML, lib } from './harness';
-import { openPanel, projectFile } from './panel';
+import { openPanel, pressMenu, projectFile } from './panel';
 
 async function serious(page: Page, include?: string) {
   const axe = new AxeBuilder({ page });
@@ -27,9 +27,14 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await serious(page, 'domnote-overlay')).toEqual([]);
       await fake.box.getByRole('textbox').fill('Text');
       expect(await serious(page, 'domnote-overlay')).toEqual([]);
+      await fake.box.getByRole('button', { name: 'Try changes' }).click();
+      expect(await serious(page, 'domnote-overlay')).toEqual([]);
+      await fake.box.getByRole('button', { name: 'More' }).click();
+      expect(await serious(page, 'domnote-overlay')).toEqual([]);
     });
 
-    test('the side panel has no serious accessibility problem', async ({ page }) => {
+    test('the side panel has no serious accessibility problem', async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.setViewportSize({ width: 400, height: 800 });
       const notes = [draft(), draft({ remark: 'Another.', places: [place({ selector: 'a' })] })];
       await openPanel(page, await projectFile(notes));
@@ -40,12 +45,21 @@ for (const scheme of ['light', 'dark'] as const) {
       await check('notes');
       await page.getByRole('button', { name: /N1/ }).click();
       await check('note');
-      await page.getByRole('button', { name: 'All notes' }).click();
-      await page.getByRole('button', { name: 'Make brief (2)' }).click();
+      await page.getByRole('button', { name: 'Notes', exact: true }).click();
+      await page.getByRole('button', { name: 'Other ways to send' }).click();
+      await check('menu');
+      await page.getByRole('menuitem', { name: 'Send pictures too' }).click();
       await check('brief');
-      await page.getByRole('button', { name: 'Check' }).click();
+      await page.getByRole('checkbox', { name: 'With pictures, as a zip file' }).uncheck();
+      await page.getByRole('button', { name: 'Copy 2 notes for AI' }).click();
+      await expect(page.getByRole('status')).toContainText('Copied');
       await check('results');
+      await pressMenu(page, 'More', 'Mark by hand');
+      await page.getByRole('button', { name: 'N1 done' }).click();
+      await page.getByRole('button', { name: 'Review 1' }).click();
+      await check('review');
       await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByText('This project', { exact: true }).click();
       await check('settings');
       expect(checks).toEqual([]);
     });
@@ -79,9 +93,7 @@ test('a brief can be copied with the keyboard alone', async ({ page, context }) 
     }
     throw new Error(`Tab never reached ${name}`);
   };
-  await reach('Make brief (1)');
-  await page.keyboard.press('Enter');
-  await reach('Copy for AI');
+  await reach('Copy 1 note for AI');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status')).toContainText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('1 note for');

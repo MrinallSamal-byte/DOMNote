@@ -12,6 +12,7 @@ export const PANEL = 'http://localhost:4200/sidepanel.html';
 const STUB = `
   window.__sent = [];
   window.__session = {};
+  window.__local = {};
   const listeners = { addListener() {}, removeListener() {} };
   const changes = [];
   window.__setSession = (values) => {
@@ -33,7 +34,10 @@ const STUB = `
     },
     storage: {
       session: { get: async () => ({ ...window.__session }) },
-      local: { get: async () => ({}), set: async () => {} },
+      local: {
+        get: async () => ({ ...window.__local }),
+        set: async (values) => void Object.assign(window.__local, values),
+      },
       onChanged: { addListener: (listen) => changes.push(listen), removeListener() {} },
     },
     permissions: {
@@ -77,5 +81,11 @@ export async function openPanel(page: Page, file?: Buffer): Promise<void> {
   await page
     .getByLabel('Import a project file')
     .setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: file });
-  await page.getByRole('button', { name: /Make brief/ }).waitFor();
+  await page.getByRole('button', { name: /^Copy \d+ note/ }).waitFor();
+}
+
+/** Something from one of the small menus. */
+export async function pressMenu(page: Page, menu: string, item: string): Promise<void> {
+  await page.getByRole('button', { name: menu, exact: true }).click();
+  await page.getByRole('menu').locator('button').filter({ hasText: item }).click();
 }

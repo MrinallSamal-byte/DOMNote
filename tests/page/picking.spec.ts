@@ -10,7 +10,7 @@ test('a click makes an element note, and the page does not get the click', async
   await fake.open(`${HTML}/index.html`);
   await page.locator(`${pro} .buy`).click();
   await expect(fake.box).toContainText('BuyButton');
-  await fake.box.getByRole('button', { name: 'All 3 like this' }).click();
+  await fake.box.getByRole('checkbox', { name: 'All 3 like this' }).check();
   await fake.box.getByRole('textbox').fill('Make this button bigger on phones.');
   await fake.box.getByRole('textbox').press('Control+Enter');
 
@@ -94,7 +94,7 @@ test('P notes the page or the whole site, with no elements', async ({ fake, page
   await page.keyboard.press('p');
   await fake.write('Use one heading style.');
   await page.keyboard.press('p');
-  await fake.box.getByRole('button', { name: 'Whole site' }).click();
+  await fake.box.getByRole('checkbox', { name: 'The whole site' }).check();
   await fake.write('Add a dark mode.');
   const [first, second] = [await fake.note(1), await fake.note(2)];
   expect([first.target, first.places.length]).toEqual(['page', 0]);
@@ -110,7 +110,7 @@ test('double-click edits words without changing the page', async ({ fake, page }
   await editor.fill('Start free');
   await editor.press('Enter');
   await expect(fake.box).toContainText('Sign up free');
-  await fake.box.getByRole('button', { name: 'Save note' }).click();
+  await fake.box.getByRole('button', { name: 'Save', exact: true }).click();
   const note = await fake.note(1);
   expect(note.textEdit).toEqual({ from: 'Sign up free', to: 'Start free' });
   expect(note.remark).toBe('');
@@ -125,10 +125,7 @@ test('arrow up and down change the pick', async ({ fake, page }) => {
   await expect(fake.box.locator('header strong')).toHaveText('Pro');
   await fake.box.getByRole('textbox').press('ArrowDown');
   await expect(fake.box.locator('header strong')).toHaveText('Buy');
-  await fake.box
-    .getByRole('navigation', { name: 'Which box is meant' })
-    .getByRole('button', { name: 'Card' })
-    .click();
+  await fake.around('Card');
   await fake.write('This card.');
   expect((await fake.note(1)).places[0]?.tag).toBe('article');
 });
@@ -160,7 +157,7 @@ test('the note box works above a modal dialog', async ({ fake, page }) => {
   // Really typed, so an inert box would fail here.
   await fake.box.getByRole('textbox').click();
   await page.keyboard.type('Bigger heading.');
-  await fake.box.getByRole('button', { name: 'Save note' }).click();
+  await fake.box.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await fake.note(1)).remark).toBe('Bigger heading.');
   await expect(page.locator('#offer')).toBeVisible();
 });
@@ -201,21 +198,22 @@ test('a written remark survives a click elsewhere and a reload', async ({ fake, 
   await page.getByRole('heading', { name: 'Everything for your desk' }).click();
   await expect(fake.box).toContainText('Save or cancel this note first.');
   await expect(fake.box.getByRole('textbox')).toHaveValue('Half written');
-  await expect.poll(() => fake.local.size).toBe(1);
+  const typed = () => [...fake.local.keys()].filter((key) => key !== 'settings').length;
+  await expect.poll(typed).toBe(1);
 
   await page.reload();
   await fake.start();
   await expect(fake.box.getByRole('textbox')).toHaveValue('Half written');
   await expect(fake.box.locator('header strong')).toHaveText('Buy');
   await fake.box.getByRole('button', { name: 'Cancel' }).click();
-  await expect.poll(() => fake.local.size).toBe(0);
+  await expect.poll(typed).toBe(0);
 });
 
 test('a Fix note takes the recent errors along', async ({ fake, page }) => {
   await fake.open(`${HTML}/cart.html`);
   await page.evaluate(() => console.error('Total failed for user@fixture.example'));
   await page.locator('.total').click();
-  await fake.box.getByRole('button', { name: 'Fix' }).click();
+  await fake.choose('Fix');
   await expect(fake.box).toContainText('Total failed');
   await fake.write('The total is wrong.');
   const note = await fake.note(1);
@@ -247,14 +245,14 @@ test('clicks and keys made by a script are ignored', async ({ fake, page }) => {
   expect(await fake.notes()).toEqual([]);
 });
 
-test('Done stops picking and the close button removes DOMNote', async ({ fake, page }) => {
+test('Done stops picking, and the menu takes DOMNote off the page', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('#open-dialog').click();
   await expect(page.locator('#offer')).toBeVisible();
   await expect(fake.box).toBeHidden();
   await page.locator('#close-dialog').click();
-  await page.getByRole('button', { name: 'Hide DOMNote on this page' }).click();
+  await fake.bar('Hide on this page');
   await expect(page.locator('domnote-overlay')).toHaveCount(0);
 });
 
@@ -337,7 +335,7 @@ test('a frame of another site is noted as a whole, and says so', async ({ fake, 
 test('a refresh does not bring back a DOMNote that was closed', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Hide DOMNote on this page' }).click();
+  await fake.bar('Hide on this page');
   await fake.send({ type: 'overlay/refresh' });
   await expect(page.locator('domnote-overlay')).toHaveCount(0);
 });

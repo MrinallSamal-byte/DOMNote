@@ -24,7 +24,7 @@ test('the page works as usual until the keys are held, and again when let go', a
 }) => {
   await fake.open(`${HTML}/index.html`, false);
   const outline = page.locator('domnote-overlay .outline.hover');
-  await expect(page.getByRole('toolbar')).toContainText('HoldAltShiftand click');
+  await expect(page.getByRole('toolbar')).toContainText('Hold Alt+Shift and click');
 
   await page.locator(BUY).click();
   await expect(count(page)).toHaveText('1');
@@ -66,18 +66,22 @@ test('the keys can be changed, and are read from the mouse when the focus is els
   fake,
   page,
 }) => {
-  fake.local.set('settings', { hold: 'ctrl+shift' });
+  fake.local.set('settings', { hold: 'ctrl+shift', guide: 'done' });
   await fake.open(`${HTML}/index.html`, false);
-  await expect(page.getByRole('toolbar')).toContainText('HoldCtrlShiftand click');
+  await expect(page.getByRole('toolbar')).toContainText('Hold Ctrl+Shift and click');
   // As when the side panel has the keyboard: the page hears the click and no key.
   await page.locator(BUY).click({ modifiers: ['Control', 'Shift'] });
   await expect(fake.box).toBeVisible();
   await expect(count(page)).toHaveText('0');
 });
 
-test('"Keep picking" needs no held keys, until Done', async ({ fake, page }) => {
+test('picking without held keys lasts until Done', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`, false);
-  await page.getByRole('button', { name: 'Keep picking' }).focus();
+  const bar = page.getByRole('toolbar', { name: 'DOMNote' });
+  await bar.getByRole('button', { name: 'More' }).focus();
+  // With the keyboard: the first choice has the focus once the menu is open.
+  await page.keyboard.press('Enter');
+  await expect(bar.getByRole('menuitem', { name: 'Pick without holding keys' })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.locator(BUY).click();
   await expect(fake.box).toBeVisible();
@@ -88,7 +92,7 @@ test('"Keep picking" needs no held keys, until Done', async ({ fake, page }) => 
 });
 
 test('the setting keeps picking on from the start', async ({ fake, page }) => {
-  fake.local.set('settings', { keepPicking: true });
+  fake.local.set('settings', { keepPicking: true, guide: 'done' });
   await fake.open(`${HTML}/index.html`, false);
   await page.locator(BUY).click();
   await expect(fake.box).toBeVisible();
@@ -112,10 +116,10 @@ test('a drag with the keys held notes an area', async ({ fake, page }) => {
 test('several elements are added with the button in the box', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`, false);
   await page.locator('article:nth-of-type(1) h2').click({ modifiers: ['Alt', 'Shift'] });
-  await fake.box.getByRole('button', { name: 'Add another part' }).click();
+  await fake.choose('Add another part');
   await page.locator('article:nth-of-type(2) h2').click();
   await page.locator('article:nth-of-type(3) h2').click();
-  await fake.box.getByRole('button', { name: 'Done adding' }).click();
+  await fake.box.getByRole('button', { name: 'Done' }).click();
   await expect(fake.box.locator('header strong')).toHaveText('3 parts');
   // The page is back to normal: a click on it counts.
   await page.locator('#clicks').click({ position: { x: 5, y: 5 } });

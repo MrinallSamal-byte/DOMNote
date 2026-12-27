@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { draft, place } from '../unit/helpers';
 import { expect, test } from './fixtures';
 import { HTML } from './harness';
-import { openPanel, projectFile } from './panel';
+import { openPanel, pressMenu, projectFile } from './panel';
 
 const BUY = 'article:nth-of-type(2) .buy';
 const pin = (page: Page, number: number) =>
@@ -29,21 +29,31 @@ test('a note saved by mistake is taken back, and its number is not used again', 
   expect((await fake.notes()).map((n) => [n.number, n.remark])).toEqual([[2, 'Meant this.']]);
 });
 
-test('the row of boxes picks the one around, and goes back to where it was', async ({
+test('the name in the note box picks the box around, and goes back to where it was', async ({
   fake,
   page,
 }) => {
   await fake.open(`${HTML}/index.html`, false);
   await pick(page, BUY);
-  const boxes = fake.box.getByRole('navigation', { name: 'Which box is meant' });
-  await expect(boxes.locator('[aria-current]')).toHaveText('Button');
-  await boxes.getByRole('button', { name: 'Card' }).click();
-  await expect(fake.box.locator('header strong')).toHaveText('Pro');
-  await expect(boxes.locator('[aria-current]')).toHaveText('Card');
-  await boxes.getByRole('button', { name: 'Button' }).click();
-  await expect(boxes.locator('[aria-current]')).toHaveText('Button');
+  const title = fake.box.locator('header strong');
+  const now = async () => {
+    await fake.which.click();
+    const name = await page.getByRole('menuitemcheckbox', { checked: true }).textContent();
+    await page.keyboard.press('Escape');
+    // Esc closes the menu and leaves the note as it is.
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(fake.box).toBeVisible();
+    return name;
+  };
+  expect(await now()).toBe('Button');
+  await fake.around('Card');
+  await expect(title).toHaveText('Pro');
+  expect(await now()).toBe('Card');
+  await fake.around('Button');
+  await expect(title).toHaveText('Buy');
+  expect(await now()).toBe('Button');
   // The picture belongs to what is picked now, not to what was picked on the way.
-  await boxes.getByRole('button', { name: 'Card' }).click();
+  await fake.around('Card');
   await fake.write('This card.');
   const note = await fake.picture(1);
   expect(note.places[0]?.tag).toBe('article');
@@ -51,10 +61,7 @@ test('the row of boxes picks the one around, and goes back to where it was', asy
   expect(fake.outline?.width).toBeCloseTo(card?.width ?? 0, 0);
 });
 
-test('the note box shows the picture that goes along, and can try again', async ({
-  fake,
-  page,
-}) => {
+test('the note box says when there is no picture, and can try again', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`, false);
   fake.captureError = 'Not allowed just now.';
   await pick(page, BUY);
@@ -62,7 +69,7 @@ test('the note box shows the picture that goes along, and can try again', async 
   await expect(again).toBeVisible();
   fake.captureError = undefined;
   await again.click();
-  await expect(fake.box.getByRole('img', { name: /picture that goes with/ })).toBeVisible();
+  await expect(again).toBeHidden();
   await fake.write('Bigger.');
   expect((await fake.picture(1)).imageId).toBeTruthy();
 });
@@ -150,8 +157,8 @@ test.describe('side panel', () => {
     await openPanel(page, await projectFile(some(2)));
     const remove = async () => {
       await page.getByRole('button', { name: /N1/ }).click();
-      await page.getByRole('button', { name: 'Delete' }).click();
-      await expect(steps(page)).toContainText('Notes1');
+      await pressMenu(page, 'More', 'Delete');
+      await expect(page.locator('main .note')).toHaveCount(1);
     };
     await remove();
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
@@ -159,7 +166,7 @@ test.describe('side panel', () => {
     await remove();
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Bring back N1' }).click();
-    await steps(page).getByRole('button', { name: /Notes/ }).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.locator('main .note')).toHaveCount(2);
   });
 
@@ -169,7 +176,7 @@ test.describe('side panel', () => {
     await expect(page.locator('main .note')).toHaveCount(1);
     await expect(page.locator('main .note')).toContainText('The logo is blurry.');
     // The brief is about all of them, whatever is being looked for.
-    await expect(page.getByRole('button', { name: 'Make brief (9)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy 9 notes for AI' })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Find a note' }).fill('zebra');
     await expect(page.getByText('Nothing fits that.')).toBeVisible();
   });
@@ -177,23 +184,19 @@ test.describe('side panel', () => {
   test('one note is sent alone, and the rest wait', async ({ page }) => {
     await openPanel(page, await projectFile(some(3)));
     await page.getByRole('button', { name: /N2/ }).click();
-    await page.getByRole('button', { name: 'Send only this' }).click();
-    await page.getByRole('button', { name: 'Copy for AI' }).click();
+    await pressMenu(page, 'More', 'Copy only this for AI');
     await expect(page.getByRole('status')).toContainText('Copied');
     const brief = await page.evaluate(() => navigator.clipboard.readText());
     expect(brief.match(/^### /gm)).toHaveLength(1);
     expect(brief).toContain('> Change number 2.');
     await steps(page).getByRole('button', { name: /Notes/ }).click();
-    await expect(page.getByRole('button', { name: 'Make brief (2)' })).toBeVisible();
-    await page.getByRole('combobox', { name: 'Show' }).selectOption('Sent');
-    await expect(page.locator('main .note')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Copy 2 notes for AI' })).toBeVisible();
+    await expect(page.locator('main .note').filter({ hasText: 'Sent' })).toHaveCount(1);
   });
 
   test('a reply is read as soon as it is pasted', async ({ page }) => {
     await openPanel(page, await projectFile(some(2)));
-    await page.getByRole('button', { name: 'Make brief (2)' }).click();
-    await page.getByRole('button', { name: 'Copy for AI' }).click();
-    await page.getByRole('button', { name: 'Paste the reply' }).click();
+    await page.getByRole('button', { name: 'Copy 2 notes for AI' }).click();
     const box = page.getByRole('textbox', { name: "The AI's reply" });
     const paste = async (text: string) => {
       await page.evaluate((t) => navigator.clipboard.writeText(t), text);
@@ -214,14 +217,12 @@ test.describe('side panel', () => {
   test('a verdict given by mistake is taken back', async ({ page }) => {
     const reviewed = await projectFile(some(1));
     await openPanel(page, reviewed);
-    await page.getByRole('button', { name: 'Make brief (1)' }).click();
-    await page.getByRole('button', { name: 'Copy for AI' }).click();
-    await page.getByRole('button', { name: 'Paste the reply' }).click();
-    await page.getByRole('button', { name: 'Mark by hand' }).click();
+    await page.getByRole('button', { name: 'Copy 1 note for AI' }).click();
+    await pressMenu(page, 'More', 'Mark by hand');
     await page.getByRole('button', { name: 'N1 done' }).click();
-    await page.getByRole('button', { name: 'Review (1)' }).click();
+    await page.getByRole('button', { name: 'Review 1' }).click();
     await page.getByRole('button', { name: 'Accept' }).click();
-    await expect(page.getByText('Nothing left to review.')).toBeVisible();
+    await expect(page.getByText('All reviewed')).toBeVisible();
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible();
   });

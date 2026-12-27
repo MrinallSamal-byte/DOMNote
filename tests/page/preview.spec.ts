@@ -35,7 +35,7 @@ test('size, colour, spacing and words are tried, compared, recorded and undone',
   await expect(buy).toHaveText('Order now');
 
   // Nothing needs to be typed: the changes say it.
-  await fake.box.getByRole('button', { name: 'Save note' }).click();
+  await fake.box.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(fake.box).toBeHidden();
   const note = await fake.picture(1);
   expect(note.textEdit).toEqual({ from: 'Buy', to: 'Order now' });
@@ -73,7 +73,7 @@ test('cancel and Esc put back inline styles the page had', async ({ fake, page }
 test('"All like this" tries the change on every one of them', async ({ fake, page }) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator(BUY).click();
-  await fake.box.getByRole('button', { name: 'All 3 like this' }).click();
+  await fake.box.getByRole('checkbox', { name: 'All 3 like this' }).check();
   await fake.box.getByRole('button', { name: 'Try changes' }).click();
   await set(fake.box.getByLabel('Background'), '#123456');
   for (const n of [1, 2, 3]) {
@@ -82,7 +82,7 @@ test('"All like this" tries the change on every one of them', async ({ fake, pag
       'rgb(18, 52, 86)',
     );
   }
-  await fake.box.getByRole('button', { name: 'Just this one' }).click();
+  await fake.box.getByRole('checkbox', { name: 'All 3 like this' }).uncheck();
   await expect(page.locator('article:nth-of-type(1) .buy')).not.toHaveCSS(
     'background-color',
     'rgb(18, 52, 86)',

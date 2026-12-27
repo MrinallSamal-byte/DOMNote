@@ -1,5 +1,5 @@
-// Notes made with an earlier version stay as they were. The files in made-by-0.2.0 were
-// written by that version's own code.
+// Notes made with an earlier version stay as they were. The files in made-by-… were written
+// by that version's own code.
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { openDB } from 'idb';
@@ -8,13 +8,14 @@ import { readSettings } from '../../src/core/settings';
 import { importFile } from '../../src/panel/files';
 import { openStore, type Store } from '../../src/store/db';
 
-const at = (name: string) => new URL(`./made-by-0.2.0/${name}`, import.meta.url);
+const at = (version: string, name: string) =>
+  new URL(`./made-by-${version}/${name}`, import.meta.url);
 
 type Records = Record<'projects' | 'notes' | 'images' | 'briefs', Record<string, unknown>[]>;
 
-/** The database as version 0.2.0 left it. */
-async function oldDatabase(name: string): Promise<void> {
-  const records = JSON.parse(readFileSync(at('records.json'), 'utf8')) as Records;
+/** The database as that version left it. */
+async function oldDatabase(name: string, version: string): Promise<void> {
+  const records = JSON.parse(readFileSync(at(version, 'records.json'), 'utf8')) as Records;
   const db = await openDB(name, 1, {
     upgrade(database) {
       database.createObjectStore('projects', { keyPath: 'id' });
@@ -59,10 +60,10 @@ async function expectTheOldNotes(store: Store) {
   return id;
 }
 
-describe('coming from version 0.2.0', () => {
+describe.each(['0.2.0', '0.3.0'])('coming from version %s', (version) => {
   it('opens the same notes, pictures and briefs, and goes on counting', async () => {
-    await oldDatabase('upgrade');
-    const store = await openStore({ name: 'upgrade' });
+    await oldDatabase(`upgrade-${version}`, version);
+    const store = await openStore({ name: `upgrade-${version}` });
     const id = await expectTheOldNotes(store);
     // The deleted one keeps its number, and can still be brought back.
     const all = (await store.listNotes(id, true)).notes;
@@ -73,8 +74,8 @@ describe('coming from version 0.2.0', () => {
   });
 
   it('imports a project file made then', async () => {
-    const store = await openStore({ name: 'upgrade-import' });
-    const done = await importFile(store, new Uint8Array(readFileSync(at('backup.zip'))));
+    const store = await openStore({ name: `upgrade-import-${version}` });
+    const done = await importFile(store, new Uint8Array(readFileSync(at(version, 'backup.zip'))));
     expect(done).toMatchObject({ added: 5, skipped: 0, renumbered: 0 });
     await expectTheOldNotes(store);
     store.close();

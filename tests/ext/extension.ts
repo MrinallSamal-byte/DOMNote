@@ -1,6 +1,6 @@
 // Loads the real, packaged extension, as https://playwright.dev/docs/chrome-extensions shows.
 // The toolbar icon cannot be pressed from a test, so the test build has a message for that.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type BrowserContext, chromium, expect, type Page } from '@playwright/test';
@@ -16,7 +16,13 @@ export class Loaded {
     readonly panel: Page,
   ) {}
 
-  static async launch(profile: string, build = BUILD): Promise<Loaded> {
+  /** The guide for new users is put away, unless the test is about it. */
+  static async launch(
+    profile: string,
+    build = BUILD,
+    options: { guide?: boolean } = {},
+  ): Promise<Loaded> {
+    const first = !existsSync(join(profile, 'Default'));
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
       viewport: { width: 1000, height: 700 },
@@ -26,7 +32,24 @@ export class Loaded {
     const id = new URL(worker.url()).host;
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-    return new Loaded(context, id, panel);
+    const loaded = new Loaded(context, id, panel);
+    if (!options.guide) await loaded.settleIn(first);
+    return loaded;
+  }
+
+  /** The page that opens after installing. */
+  welcome = (): Page | undefined =>
+    this.context.pages().find((page) => page.url().endsWith('/sample.html'));
+
+  /** Puts away what is there for new users, which has a test of its own. */
+  private async settleIn(first: boolean): Promise<void> {
+    if (first) await expect.poll(() => !!this.welcome(), { timeout: 10_000 }).toBe(true);
+    await this.welcome()?.close();
+    await this.panel.evaluate(async () => {
+      const { settings } = await chrome.storage.local.get('settings');
+      await chrome.storage.local.set({ settings: { ...(settings ?? {}), guide: 'done' } });
+    });
+    await this.panel.bringToFront();
   }
 
   /** Opens a page and starts DOMNote on it, as the icon click would. */
@@ -51,7 +74,7 @@ export class Loaded {
   async write(page: Page, remark: string): Promise<void> {
     const box = page.getByRole('dialog', { name: 'New note' });
     await box.getByRole('textbox', { name: 'Your note' }).fill(remark);
-    await box.getByRole('button', { name: 'Save note' }).click();
+    await box.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(box).toBeHidden();
   }
 

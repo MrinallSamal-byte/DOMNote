@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { draft, place } from '../unit/helpers';
 import { expect, test } from './fixtures';
 import { HTML, VITE } from './harness';
-import { openPanel, projectFile } from './panel';
+import { openPanel, pressMenu, projectFile } from './panel';
 
 for (const width of [390, 320]) {
   test(`the toolbar fits a window ${width} px wide`, async ({ fake, page }) => {
@@ -15,8 +15,11 @@ for (const width of [390, 320]) {
     const box = await page.getByRole('toolbar', { name: 'DOMNote' }).boundingBox();
     expect(box?.x).toBeGreaterThanOrEqual(0);
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-    for (const name of ['Part', 'Words', 'Area', 'Done']) {
-      await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'More' }).click();
+    for (const item of await page.getByRole('menuitem').all()) {
+      await expect(item).toBeInViewport({ ratio: 1 });
     }
   });
 }
@@ -66,8 +69,8 @@ test('saving from the side panel keeps "all like this" chosen on the page', asyn
 }) => {
   await fake.open(`${HTML}/index.html`);
   await page.locator('article:nth-of-type(2) .buy').click();
-  await fake.box.getByRole('button', { name: 'All 3 like this' }).click();
-  await fake.box.getByRole('button', { name: 'Fix' }).click();
+  await fake.box.getByRole('checkbox', { name: 'All 3 like this' }).check();
+  await fake.choose('Fix');
   // The panel is told what is open, and again when the kind changes.
   await expect.poll(() => fake.tabs.get(1)?.box?.kind).toBe('fix');
   expect(fake.tabs.get(1)?.box?.id).toBeTruthy();
@@ -104,7 +107,7 @@ test('error lines on a Fix note lose the path to files on disk', async ({ fake, 
   await fake.open(`${HTML}/index.html`);
   await page.evaluate(() => console.error('boom at /home/alice/shop/src/cart.ts:3:1'));
   await page.locator('article:nth-of-type(2) .buy').click();
-  await fake.box.getByRole('button', { name: 'Fix' }).click();
+  await fake.choose('Fix');
   await fake.write('Broken.');
   expect((await fake.note(1)).errors).toEqual(['boom at …/src/cart.ts:3:1']);
 });
@@ -130,7 +133,7 @@ test('a page opened from a file does not put its folders into the note', async (
 test('hovering on a development site names the component', async ({ fake, page }) => {
   await fake.open(`${VITE}/`);
   await page.getByRole('button', { name: 'Buy Pro' }).hover();
-  await expect(page.locator('domnote-overlay .tag')).toHaveText(/^Buy ProButtonBuyButton\d+×\d+$/);
+  await expect(page.locator('domnote-overlay .tag')).toHaveText(/^Buy ProBuyButton$/);
 });
 
 test.describe('side panel', () => {
@@ -148,19 +151,18 @@ test.describe('side panel', () => {
   ];
 
   const makeBrief = async (page: Page) => {
-    await page.getByRole('button', { name: 'Make brief (2)' }).click();
-    await page.getByRole('button', { name: 'Copy for AI' }).click();
+    await page.getByRole('button', { name: 'Copy 2 notes for AI' }).click();
     await expect(page.getByRole('status')).toContainText('Copied');
     return page.evaluate(() => navigator.clipboard.readText());
   };
 
   test('checkboxes stay the same size beside long remarks', async ({ page }) => {
     await openPanel(page, await projectFile(two()));
-    await page.getByRole('button', { name: 'Make brief (2)' }).click();
+    await pressMenu(page, 'Other ways to send', 'Choose notes');
     const widths = await page
       .getByRole('checkbox')
       .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width));
-    expect(widths).toEqual([18, 18]);
+    expect(widths).toEqual([16, 16, 16]);
   });
 
   test('a brief can be copied again, and a deleted note still counts in it', async ({ page }) => {
@@ -170,11 +172,11 @@ test.describe('side panel', () => {
 
     await page.getByRole('button', { name: /^Notes/ }).click();
     await page.getByRole('button', { name: /The total ignores/ }).click();
-    await page.getByRole('button', { name: 'Delete' }).click();
+    await pressMenu(page, 'More', 'Delete');
 
-    await page.getByRole('button', { name: /^Check/ }).click();
+    await page.getByRole('button', { name: /^Results/ }).click();
     await page.evaluate(() => navigator.clipboard.writeText(''));
-    await page.getByRole('button', { name: `Copy ${id} again` }).click();
+    await pressMenu(page, 'More', 'Copy the brief again');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
 
     await page
@@ -202,7 +204,7 @@ test.describe('side panel', () => {
     await field.fill('Meant for the first button.');
     await show({ id: 'b', title: '"Buy" button', similar: 3, kind: 'fix', remark: '' });
     await expect(field).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Fix' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('combobox', { name: 'Kind of note' })).toHaveValue('fix');
 
     // What was typed on the page comes across when the page hands over.
     await show({ id: 'b', title: '"Buy" button', similar: 3, kind: 'fix', remark: 'Half typed' });
@@ -225,6 +227,7 @@ test.describe('side panel', () => {
   test('plain words for hidden parts, and the import button shows focus', async ({ page }) => {
     await openPanel(page, await projectFile(two()));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByText('This project', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Extra parts to hide' }).fill('((');
     await page.getByRole('button', { name: 'Save hidden parts' }).click();
     await expect(page.getByRole('alert')).toHaveText(

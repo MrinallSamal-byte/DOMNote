@@ -77,6 +77,8 @@ export class Fake {
   static async create(context: BrowserContext, page: Page): Promise<Fake> {
     const store = await openStore({ name: `page-test-${process.pid}-${Date.now()}-${counter++}` });
     const fake = new Fake(context, page, store);
+    // The guide for new users has tests of its own.
+    fake.local.set('settings', { guide: 'done' });
     const handlers = createHandlers(store, fake.platform());
     await page.addInitScript(STUB);
     await page.exposeBinding('__domnoteSend', async (source, raw: unknown) => {
@@ -192,10 +194,35 @@ export class Fake {
     return this.page.getByRole('dialog', { name: 'New note' });
   }
 
+  /** Something from the small menu of the note box. */
+  async choose(name: string | RegExp): Promise<void> {
+    await this.box.getByRole('button', { name: 'More' }).click();
+    const menu = this.page.getByRole('menu', { name: 'More' });
+    await menu.locator('button').filter({ hasText: name }).click();
+    await expect(menu).toBeHidden();
+  }
+
+  /** The box around the picked one, or one inside it, by its name. */
+  async around(name: string): Promise<void> {
+    await this.which.click();
+    await this.page.getByRole('menuitemcheckbox', { name, exact: true }).click();
+  }
+
+  get which() {
+    return this.box.getByRole('button', { name: /Pick a box around it or inside it/ });
+  }
+
+  /** Something from the small menu of the toolbar. */
+  async bar(name: string): Promise<void> {
+    const bar = this.page.getByRole('toolbar', { name: 'DOMNote' });
+    await bar.getByRole('button', { name: 'More' }).click();
+    await bar.getByRole('menuitem', { name }).click();
+  }
+
   /** Types into the open note box and saves. */
   async write(remark: string): Promise<void> {
     await this.box.getByRole('textbox', { name: 'Your note' }).fill(remark);
-    await this.box.getByRole('button', { name: 'Save note' }).click();
+    await this.box.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(this.box).toBeHidden();
   }
 

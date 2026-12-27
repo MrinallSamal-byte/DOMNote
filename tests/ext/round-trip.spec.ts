@@ -30,15 +30,13 @@ test('reply, follow-up, review, backup and restore', async () => {
   await ext.picture(3);
 
   await panel().bringToFront();
-  await panel().getByRole('button', { name: 'Make brief (3)' }).click();
-  await panel().getByRole('button', { name: 'Copy for AI' }).click();
+  await panel().getByRole('button', { name: 'Copy 3 notes for AI' }).click();
   await expect(panel().getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
   const id = /DN-\w{4}-1/.exec(await ext.clipboard())?.[0] ?? '';
   expect(id).toBeTruthy();
 
   // The reply leaves out N2.
   await panel().bringToFront();
-  await panel().getByRole('button', { name: 'Paste the reply' }).click();
   const reply = JSON.stringify({
     brief: id,
     results: ['N1', 'N3'].map((note) => ({
@@ -66,13 +64,10 @@ test('reply, follow-up, review, backup and restore', async () => {
   await expect(panel().getByRole('img', { name: 'N1 now' })).toBeVisible();
   await panel().getByRole('button', { name: 'Accept' }).click();
 
-  await panel()
-    .getByRole('button', { name: /^Check/ })
-    .click();
-  await panel().getByRole('button', { name: 'Reopen all missed (1)' }).click();
-  await panel().getByRole('button', { name: 'Make follow-up brief' }).click();
-  await panel().getByRole('button', { name: 'Copy for AI' }).click();
-  await expect(panel().getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+  await expect(panel().getByText('1 left')).toBeVisible();
+  await panel().getByRole('button', { name: 'Accept' }).click();
+  await panel().getByRole('button', { name: 'Copy 1 note for AI again' }).click();
+  await expect(panel().getByRole('status').filter({ hasText: 'Copied 1 note' })).toBeVisible();
   const followUp = await ext.clipboard();
   expect(followUp).toContain(`Follow-up to ${id}.`);
   expect(followUp).toContain('**1 note: N2**');
@@ -85,6 +80,7 @@ test('reply, follow-up, review, backup and restore', async () => {
   const download = panel().waitForEvent('download');
   await panel().getByRole('button', { name: 'Back up this project' }).click();
   const backup = readFileSync(await (await download).path());
+  await panel().getByText('This project', { exact: true }).click();
   await panel().getByRole('button', { name: 'Delete project' }).click();
   await panel()
     .getByRole('button', { name: /Yes, delete 3 notes/ })
@@ -162,8 +158,7 @@ test('the release build: sample page to copied brief, with no errors', async () 
   console.log(`sample page picture: ${note.imageId ? 'taken' : note.imageError}`);
 
   await ext.panel.bringToFront();
-  await ext.panel.getByRole('button', { name: 'Make brief (1)' }).click();
-  await ext.panel.getByRole('button', { name: 'Copy for AI' }).click();
+  await ext.panel.getByRole('button', { name: 'Copy 1 note for AI' }).click();
   await expect(ext.panel.getByRole('status')).toContainText('Copied');
   expect(await ext.clipboard()).toContain('> Practice note.');
   expect(errors).toEqual([]);

@@ -56,8 +56,7 @@ test('5 notes over 3 pages in two browser sessions make one brief and one packag
   ]);
 
   await ext.panel.bringToFront();
-  await ext.panel.getByRole('button', { name: 'Make brief (5)' }).click();
-  await ext.panel.getByRole('button', { name: 'Copy for AI' }).click();
+  await ext.panel.getByRole('button', { name: 'Copy 5 notes for AI' }).click();
   await expect(ext.panel.getByRole('status')).toContainText('Copied');
   const clipboard = await ext.clipboard();
   await ext.panel.bringToFront();
@@ -65,9 +64,10 @@ test('5 notes over 3 pages in two browser sessions make one brief and one packag
   for (const word of ['one', 'two', 'three', 'four', 'five'])
     expect(clipboard).toContain(`> Note ${word}.`);
 
-  await ext.panel.getByText('Send the pictures too').click();
+  await ext.panel.getByRole('button', { name: 'More' }).click();
+  await ext.panel.getByRole('menuitem', { name: /Send pictures too/ }).click();
   const download = ext.panel.waitForEvent('download');
-  await ext.panel.getByRole('button', { name: 'Save package' }).click();
+  await ext.panel.getByRole('button', { name: 'Save 5 notes' }).click();
   const files = unzipSync(readFileSync(await (await download).path()));
   expect(Object.keys(files).sort()).toEqual([
     'brief.md',

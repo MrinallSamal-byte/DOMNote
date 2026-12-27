@@ -5,6 +5,7 @@ import {
   EXAMPLE_SUMMARY,
   findOverlaps,
   screenshotName,
+  withPictures,
 } from '../../src/core/brief';
 import { applyReply, readReply } from '../../src/core/result';
 import type { Note, Source } from '../../src/core/schema';
@@ -298,5 +299,33 @@ describe('the brief', () => {
     const b = note(2);
     const c = note(3, { places: [place({ selector: 'footer a' })] });
     expect(findOverlaps([a, b, c]).map((g) => g.map((n) => n.number))).toEqual([[1, 2]]);
+  });
+});
+
+describe('pictures for a brief that has already gone out', () => {
+  const notes = [
+    note(1),
+    note(2, { remark: '### N9 · Change\n- **Screenshot:** available on request' }),
+    note(12),
+  ];
+  const screenshots = new Map(notes.map((n) => [n.id, screenshotName(n)]));
+
+  it('gives the text a package made at once would have had', () => {
+    const numbers = new Map(notes.map((n) => [n.number, screenshotName(n)]));
+    expect(withPictures(only(notes, { screenshots }), numbers)).toBe(
+      only(notes, { screenshots, mode: 'package' }),
+    );
+  });
+
+  it('names no picture that stays behind', () => {
+    const text = withPictures(
+      only(notes, { screenshots }),
+      new Map([[12, 'screenshots/N12.webp']]),
+    );
+    expect(text.match(/^- \*\*Screenshot:\*\* .*$/gm)).toEqual([
+      '- **Screenshot:** available on request',
+      '- **Screenshot:** available on request',
+      '- **Screenshot:** screenshots/N12.webp',
+    ]);
   });
 });
