@@ -1,0 +1,380 @@
+// The whole flow on real public pages: point, note, try a change, save, reload, find it again,
+// hand over. What is counted is printed as numbers only: the log of this run is public, so
+// no picture and no text of any site goes into it.
+import { appendFileSync } from 'node:fs';
+import { type Page, test } from '@playwright/test';
+import type { Note } from '../../src/core/schema';
+import { dropProfile, Loaded, newProfile } from '../ext/extension';
+import { SITES, type Site } from './sites';
+
+const REMARK = "Make this bigger, please / it's hard to read? k j s.";
+const POINTS = 12;
+
+type Report = {
+  site: string;
+  kind: string;
+  state: 'tested' | 'turned away' | 'failed';
+  why?: string;
+  picks: number;
+  wrongPicks: string[];
+  saved: number;
+  pictures: number;
+  noPicture: string[];
+  tried: string;
+  foundAgain: number;
+  unsure: number;
+  lost: number;
+  wrongPlace: number;
+  checkedPlace: number;
+  briefWhole: boolean;
+  shifted: number;
+  newErrors: string[];
+  clickReachesPage: boolean;
+  leftBehind: boolean;
+  slowestHover: number;
+};
+
+const part = Number(process.env.PART ?? 1);
+const parts = Number(process.env.PARTS ?? 1);
+const only = process.env.SITE;
+const mine = SITES.filter((s, i) => (only ? s.name === only : i % parts === part - 1));
+
+const settle = async (page: Page) => {
+  await page.waitForLoadState('load', { timeout: 25_000 }).catch(() => undefined);
+  await page.waitForTimeout(3500);
+};
+
+/** Where the first parts of the page are. */
+const layout = (page: Page) =>
+  page.evaluate(() =>
+    [...document.body.querySelectorAll('*')].slice(0, 700).map((el) => {
+      const r = el.getBoundingClientRect();
+      return `${el.localName}:${Math.round(r.x)},${Math.round(r.y + scrollY)},${Math.round(r.width)},${Math.round(r.height)}`;
+    }),
+  );
+/** How many parts moved that had been still before. */
+const moved = (a: string[], b: string[], c: string[]) =>
+  a.filter((spot, i) => spot === b[i] && spot !== c[i]).length;
+
+const outline = (page: Page) => page.locator('domnote-overlay .outline.hover');
+const box = (page: Page) => page.getByRole('dialog', { name: 'New note' });
+
+async function hold(page: Page, on: boolean) {
+  for (const key of on ? ['Alt', 'Shift'] : ['Shift', 'Alt']) {
+    await (on ? page.keyboard.down(key) : page.keyboard.up(key));
+  }
+}
+
+type Shown = { tag: string; at?: { x: number; y: number; width: number; height: number } };
+
+async function run(site: Site): Promise<Report> {
+  const report: Report = {
+    site: site.name,
+    kind: site.kind,
+    state: 'tested',
+    picks: 0,
+    wrongPicks: [],
+    saved: 0,
+    pictures: 0,
+    noPicture: [],
+    tried: 'nothing to try it on',
+    foundAgain: 0,
+    unsure: 0,
+    lost: 0,
+    wrongPlace: 0,
+    checkedPlace: 0,
+    briefWhole: false,
+    shifted: 0,
+    newErrors: [],
+    clickReachesPage: false,
+    leftBehind: false,
+    slowestHover: 0,
+  };
+  const profile = newProfile();
+  const ext = await Loaded.launch(profile);
+  try {
+    const page = await ext.context.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // What shows at the very moment of the press, read before anything else hears of it.
+    await page.addInitScript(() => {
+      const w = window as unknown as { shown?: unknown };
+      window.addEventListener(
+        'pointerdown',
+        () => {
+          const root = document.querySelector('domnote-overlay')?.shadowRoot;
+          const r = root?.querySelector('.outline.hover')?.getBoundingClientRect();
+          w.shown = {
+            tag: root?.querySelector('.tag')?.textContent ?? '',
+            ...(r ? { at: { x: r.x, y: r.y, width: r.width, height: r.height } } : {}),
+          };
+        },
+        true,
+      );
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message.slice(0, 120)));
+
+    let answer: Awaited<ReturnType<Page['goto']>> = null;
+    try {
+      answer = await page.goto(site.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    } catch (error) {
+      report.state = 'turned away';
+      report.why = String(error).split('\n')[0]?.slice(0, 100) ?? 'did not open';
+      return report;
+    }
+    await settle(page);
+    const size = await page.evaluate(() => (document.body?.textContent ?? '').length);
+    const title = await page.title();
+    if (
+      (answer && answer.status() >= 400) ||
+      size < 200 ||
+      /just a moment|access denied|attention required|are you a robot|captcha/i.test(title)
+    ) {
+      report.state = 'turned away';
+      report.why = `answered ${answer?.status()}`;
+      return report;
+    }
+
+    // ---- Does the page stay as it was? ----
+    const first = await layout(page);
+    await page.waitForTimeout(800);
+    const second = await layout(page);
+    const errorsBefore = new Set(errors);
+    await ext.start(page, false);
+    await page.waitForTimeout(500);
+    report.shifted = moved(first, second, await layout(page));
+
+    // ---- Is what is highlighted what is picked? ----
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    const wanted: { remark: string; text: string }[] = [];
+    for (let i = 0; i < POINTS; i++) {
+      if (i % 4 === 0) {
+        const top = Math.round(((height - 800) * (i / 4) * 0.3) | 0);
+        await page.evaluate((y) => window.scrollTo(0, y), Math.max(0, top));
+        await page.waitForTimeout(1200);
+      }
+      const x = 90 + ((i * 397) % 1100);
+      const y = 90 + ((i * 251) % 560);
+      await hold(page, true);
+      const from = Date.now();
+      await page.mouse.move(x, y);
+      const there = await outline(page)
+        .first()
+        .waitFor({ state: 'attached', timeout: 4000 })
+        .then(() => true)
+        .catch(() => false);
+      report.slowestHover = Math.max(report.slowestHover, Date.now() - from);
+      if (!there) {
+        report.wrongPicks.push(`${i}: nothing is highlighted`);
+        await hold(page, false);
+        continue;
+      }
+      await page.waitForTimeout(60);
+      const url = page.url();
+      await page.mouse.click(x, y);
+      await hold(page, false);
+      report.picks++;
+      const opened = await box(page)
+        .waitFor({ timeout: 4000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!opened || page.url() !== url) {
+        report.wrongPicks.push(`${i}: ${opened ? 'the page went elsewhere' : 'no note box'}`);
+        await page.keyboard.press('Escape');
+        continue;
+      }
+      const { tag, at } = (await page.evaluate(
+        () => (window as unknown as { shown: unknown }).shown,
+      )) as Shown;
+      if (
+        !at ||
+        x < at.x - 2 ||
+        x > at.x + at.width + 2 ||
+        y < at.y - 2 ||
+        y > at.y + at.height + 2
+      ) {
+        report.wrongPicks.push(`${i}: the highlight was not under the mouse`);
+      }
+      const name = (await box(page).locator('header strong').textContent()) ?? '';
+      if (!tag.startsWith(name)) report.wrongPicks.push(`${i}: another part was picked`);
+
+      // Every third becomes a note, typed key by key as a person does.
+      if (i % 3 !== 0) {
+        await box(page).getByRole('button', { name: 'Cancel' }).click();
+        await box(page).waitFor({ state: 'hidden', timeout: 4000 });
+        continue;
+      }
+      const remark = `${REMARK} ${i}`;
+      await page.keyboard.type(remark, { delay: 4 });
+      const typed = await box(page).getByRole('textbox', { name: 'Your note' }).inputValue();
+      if (typed !== remark) {
+        report.wrongPicks.push(`${i}: typing did not reach the note (${typed.length} letters)`);
+        await box(page).getByRole('textbox', { name: 'Your note' }).fill(remark);
+      }
+      const tryIt = box(page).getByRole('button', { name: 'Try changes' });
+      if (i === 3 && (await tryIt.isVisible())) {
+        await tryIt.click();
+        await box(page).getByLabel('Space inside').fill('31');
+        const on = await page
+          .waitForFunction(
+            () =>
+              [...document.querySelectorAll<HTMLElement>('[style*="padding"]')].some((el) =>
+                /^31px/.test(getComputedStyle(el).padding),
+              ),
+            undefined,
+            { timeout: 2500 },
+          )
+          .then(() => true)
+          .catch(() => false);
+        report.tried = on ? 'shown' : 'not seen (inside a frame or component)';
+      }
+      await box(page).getByRole('button', { name: 'Save', exact: true }).click();
+      const done = await box(page)
+        .waitFor({ state: 'hidden', timeout: 6000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!done) {
+        report.wrongPicks.push(`${i}: the note was not saved`);
+        await box(page).getByRole('button', { name: 'Cancel' }).click();
+        continue;
+      }
+      report.saved++;
+      if (report.tried === 'shown') {
+        const back = await page.evaluate(
+          () =>
+            ![...document.querySelectorAll<HTMLElement>('[style*="padding"]')].some((el) =>
+              /^31px/.test(getComputedStyle(el).padding),
+            ),
+        );
+        report.tried = back ? 'shown and put back' : 'shown, not put back';
+      }
+      const note = await ext.picture(report.saved).catch(() => undefined);
+      if (note?.imageId) report.pictures++;
+      else report.noPicture.push(note?.imageError ?? 'nothing was said');
+      wanted.push({ remark, text: note?.places[0]?.text ?? '' });
+    }
+
+    // ---- Does the page still get its own clicks? ----
+    await page.evaluate(() => {
+      const button = document.createElement('button');
+      button.id = 'domnote-test-button';
+      button.style.cssText =
+        'position:fixed;left:300px;top:300px;width:90px;height:40px;z-index:2147483647';
+      button.addEventListener('click', () => button.setAttribute('data-pressed', '1'));
+      document.documentElement.append(button);
+    });
+    await page.mouse.click(330, 320);
+    report.clickReachesPage = await page.evaluate(() => {
+      const button = document.getElementById('domnote-test-button');
+      const pressed = button?.getAttribute('data-pressed') === '1';
+      button?.remove();
+      return pressed;
+    });
+    report.newErrors = [...new Set(errors.filter((e) => !errorsBefore.has(e)))];
+
+    // ---- Taken off the page ----
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(700);
+    const bar = page.getByRole('toolbar', { name: 'DOMNote' });
+    await bar.getByRole('button', { name: 'More' }).click();
+    await bar.getByRole('menuitem', { name: 'Hide on this page' }).click();
+    await page.waitForTimeout(300);
+    report.leftBehind = (await page.locator('domnote-overlay').count()) > 0;
+
+    // ---- Are the notes found again after a reload? ----
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await settle(page);
+    await ext.start(page, false);
+    await page.waitForTimeout(4500);
+    const notes = await ext.notes();
+    for (const note of notes) {
+      if (note.attach === 'lost') report.lost++;
+      else if (note.attach === 'maybe') report.unsure++;
+      else if (note.attach === 'attached') {
+        report.foundAgain++;
+        const right = await samePlace(page, note);
+        if (right !== undefined) report.checkedPlace++;
+        if (right === false) report.wrongPlace++;
+      }
+    }
+
+    // ---- One brief with all of them ----
+    await ext.panel.bringToFront();
+    if (notes.length) {
+      await ext.panel.getByRole('button', { name: /^Copy \d+ notes? for AI$/ }).click();
+      await ext.panel.getByRole('status').filter({ hasText: 'Copied' }).waitFor();
+      const brief = await ext.panel.evaluate(
+        () =>
+          new Promise<string>((done) => {
+            const open = indexedDB.open('domnote');
+            open.onsuccess = () => {
+              const all = open.result.transaction('briefs').objectStore('briefs').getAll();
+              all.onsuccess = () =>
+                done((all.result as { text: string }[]).map((b) => b.text).join('\n'));
+            };
+          }),
+      );
+      report.briefWhole =
+        notes.length === wanted.length &&
+        wanted.every(({ remark }) => brief.includes(remark)) &&
+        (brief.match(/^### N\d+ · /gm) ?? []).length === notes.length;
+    }
+  } catch (error) {
+    report.state = 'failed';
+    report.why = String(error).split('\n')[0]?.slice(0, 200) ?? 'unknown';
+  } finally {
+    await ext.context.close();
+    dropProfile(profile);
+  }
+  return report;
+}
+
+/**
+ * Whether the pin of a note stands on an element with the noted words. Judged from the words
+ * alone, not with DOMNote's own way of finding, so only where they stand once on the page.
+ */
+async function samePlace(page: Page, note: Note): Promise<boolean | undefined> {
+  const place = note.places[0];
+  if (!place?.text || place.text.length < 4 || place.selector.includes('>>>')) return undefined;
+  return page.evaluate(
+    ([selector, tag, text]) => {
+      const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const all = [...document.querySelectorAll(tag)].filter((el) =>
+        words(el).startsWith(text.slice(0, 60)),
+      );
+      if (all.length !== 1) return undefined;
+      const found = [...document.querySelectorAll(selector)];
+      return found.length === 1 ? found[0] === all[0] : undefined;
+    },
+    [place.selector, place.tag, place.text] as const,
+  );
+}
+
+test.describe.configure({ mode: 'default' });
+
+for (const site of mine) {
+  test(site.name, async () => {
+    test.setTimeout(240_000);
+    const report = await run(site);
+    console.log(`REPORT ${JSON.stringify(report)}`);
+    const file = process.env.GITHUB_STEP_SUMMARY;
+    if (file) {
+      appendFileSync(
+        file,
+        `| ${report.site} | ${report.kind} | ${report.state}${report.why ? `: ${report.why}` : ''} | ${report.picks - report.wrongPicks.length}/${report.picks} | ${report.saved} | ${report.foundAgain}/${report.unsure}/${report.lost} | ${report.briefWhole ? 'yes' : 'no'} |\n`,
+      );
+    }
+    // A site that turns the browser away is no fault of DOMNote.
+    test.skip(report.state === 'turned away', report.why ?? '');
+    const faults = [
+      ...(report.state === 'failed' ? [`stopped: ${report.why}`] : []),
+      ...report.wrongPicks,
+      ...(report.wrongPlace ? [`${report.wrongPlace} pins on the wrong part`] : []),
+      ...(report.saved && !report.briefWhole ? ['the brief is not whole'] : []),
+      ...(report.clickReachesPage ? [] : ['clicks no longer reach the page']),
+      ...(report.leftBehind ? ['something was left on the page'] : []),
+      ...(/not put back/.test(report.tried) ? ['a tried change stayed on the page'] : []),
+    ];
+    if (faults.length) throw new Error(faults.join('; '));
+  });
+}

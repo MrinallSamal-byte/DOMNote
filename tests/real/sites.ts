@@ -1,0 +1,63 @@
+// Public pages of many kinds, opened as any visitor opens them: one ordinary page load each,
+// no sign-in, no form sent, nothing changed. A site that turns the browser away is left alone.
+
+export type Site = { name: string; url: string; kind: string };
+
+export const SITES: Site[] = [
+  { name: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Chair', kind: 'long article' },
+  { name: 'Wikipedia, Arabic', url: 'https://ar.wikipedia.org/wiki/كرسي', kind: 'right to left' },
+  { name: 'Wikipedia, Hebrew', url: 'https://he.wikipedia.org/wiki/כיסא', kind: 'right to left' },
+  {
+    name: 'MDN',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/CSS/position',
+    kind: 'docs, frames, web components',
+  },
+  { name: 'React docs', url: 'https://react.dev/learn', kind: 'docs, Next.js app' },
+  { name: 'Vue docs', url: 'https://vuejs.org/guide/introduction.html', kind: 'docs, Vue app' },
+  { name: 'Angular', url: 'https://angular.dev/', kind: 'Angular app' },
+  { name: 'Svelte', url: 'https://svelte.dev/', kind: 'Svelte app' },
+  { name: 'Lit', url: 'https://lit.dev/', kind: 'web components' },
+  { name: 'Shoelace', url: 'https://shoelace.style/components/button', kind: 'web components' },
+  {
+    name: 'GitHub repository',
+    url: 'https://github.com/microsoft/playwright',
+    kind: 'strict security policy',
+  },
+  { name: 'Tailwind CSS', url: 'https://tailwindcss.com/', kind: 'moving parts' },
+  { name: 'Next.js', url: 'https://nextjs.org/', kind: 'Next.js app' },
+  { name: 'Vercel', url: 'https://vercel.com/', kind: 'Next.js app, moving parts' },
+  { name: 'Stripe', url: 'https://stripe.com/', kind: 'moving parts, canvas' },
+  { name: 'Apple', url: 'https://www.apple.com/', kind: 'sliders, sticky header' },
+  { name: 'Mozilla', url: 'https://www.mozilla.org/en-US/', kind: 'marketing' },
+  { name: 'BBC', url: 'https://www.bbc.com/news', kind: 'news' },
+  { name: 'The Guardian', url: 'https://www.theguardian.com/international', kind: 'news' },
+  { name: 'NPR', url: 'https://www.npr.org/', kind: 'news' },
+  { name: 'Hacker News', url: 'https://news.ycombinator.com/', kind: 'tables' },
+  {
+    name: 'Books to Scrape',
+    url: 'https://books.toscrape.com/',
+    kind: 'shop, made for tests',
+  },
+  { name: 'Allbirds', url: 'https://www.allbirds.com/', kind: 'shop, Shopify' },
+  { name: 'IKEA', url: 'https://www.ikea.com/us/en/', kind: 'shop' },
+  { name: 'YouTube', url: 'https://www.youtube.com/about/', kind: 'video, strict policy' },
+  { name: 'Python docs', url: 'https://docs.python.org/3/library/functions.html', kind: 'docs' },
+  {
+    name: 'HTML standard',
+    url: 'https://html.spec.whatwg.org/',
+    kind: 'one of the longest pages there is',
+  },
+  { name: 'GOV.UK', url: 'https://www.gov.uk/', kind: 'government' },
+  { name: 'NASA', url: 'https://www.nasa.gov/', kind: 'WordPress, sliders' },
+  { name: 'WordPress', url: 'https://wordpress.org/', kind: 'WordPress blocks' },
+  { name: 'Internet Archive', url: 'https://archive.org/', kind: 'web components, app' },
+  { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', kind: 'map' },
+  {
+    name: 'Bootstrap',
+    url: 'https://getbootstrap.com/docs/5.3/components/carousel/',
+    kind: 'slider',
+  },
+  { name: 'Material UI', url: 'https://mui.com/material-ui/', kind: 'React app' },
+  { name: 'W3C', url: 'https://www.w3.org/', kind: 'standards' },
+  { name: 'Figma', url: 'https://www.figma.com/', kind: 'design tool, marketing' },
+];
