@@ -13,7 +13,7 @@ import {
   styleChangeSchema,
   textEditSchema,
 } from './schema';
-import { DOCK_PLACES, HOLD_KEYS } from './settings';
+import { DOCK_PLACES, GUIDE, HOLD_KEYS } from './settings';
 
 /** A remark that is still being typed, kept so that a reload does not lose it. */
 export const typingSchema = z.object({
@@ -41,6 +41,7 @@ export const contentMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('overlay/closed') }),
   z.object({ type: z.literal('overlay/mode'), picking: z.boolean() }),
   z.object({ type: z.literal('overlay/dock'), dock: z.enum(DOCK_PLACES) }),
+  z.object({ type: z.literal('overlay/guide'), guide: z.enum(['last', 'done']) }),
   // Opens the side panel, on one note or on the list.
   z.object({ type: z.literal('panel/open'), noteId: z.string().max(60).optional() }),
   // Takes back a note that has only just been saved.
@@ -134,6 +135,9 @@ export const overlayMessageSchema = z.discriminatedUnion('type', [
 ]);
 export type OverlayMessage = z.infer<typeof overlayMessageSchema>;
 
+/** Worth another try, unlike the other reasons for no picture. */
+export const MOVED = 'The page moved while the picture was taken.';
+
 export const measureReplySchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
@@ -153,6 +157,9 @@ export const helloReplySchema = z.object({
   hold: z.enum(HOLD_KEYS),
   keepPicking: z.boolean(),
   dock: z.enum(DOCK_PLACES),
+  guide: z.enum(GUIDE),
+  /** A note has been made before, on any site. */
+  learned: z.boolean(),
   notes: z.array(noteSchema),
   typing: typingSchema.optional(),
 });

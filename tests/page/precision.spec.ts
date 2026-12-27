@@ -83,6 +83,21 @@ test('anywhere on the page, the highlight is under the mouse and is what gets pi
   fake,
   page,
 }) => {
+  // The strip of words never stops, so what is shown is read at the very moment of the press.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        const root = document.querySelector('domnote-overlay')?.shadowRoot;
+        const rect = root?.querySelector('.outline')?.getBoundingClientRect();
+        (window as unknown as { shown: unknown }).shown = {
+          tag: root?.querySelector('.tag')?.textContent ?? '',
+          at: rect && { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        };
+      },
+      true,
+    );
+  });
   await fake.open(`${STAGE}?every=0`, false);
   const wrong: string[] = [];
   for (let i = 0; i < 40; i++) {
@@ -92,8 +107,10 @@ test('anywhere on the page, the highlight is under the mouse and is what gets pi
     await page.mouse.move(x, y);
     await expect(outline(page)).toHaveCount(1);
     await page.waitForTimeout(40);
-    const at = await outline(page).boundingBox();
-    const tag = (await page.locator('domnote-overlay .tag').textContent()) ?? '';
+    await page.mouse.click(x, y);
+    const { at, tag } = await page.evaluate(
+      () => (window as unknown as { shown: { tag: string; at?: DOMRect } }).shown,
+    );
     if (
       !at ||
       x < at.x - 1 ||
@@ -103,7 +120,6 @@ test('anywhere on the page, the highlight is under the mouse and is what gets pi
     ) {
       wrong.push(`${x},${y}: outline is elsewhere (${tag})`);
     }
-    await page.mouse.click(x, y);
     await letGo(page);
     const picked = (await title(fake).textContent()) ?? '';
     if (!tag.startsWith(picked)) wrong.push(`${x},${y}: showed ${tag}, picked ${picked}`);

@@ -256,6 +256,14 @@ test('something a script keeps moving is pictured rightly or not at all', async 
   });
   await page.mouse.click(at.x + 5, at.y + at.height / 2).catch(() => undefined);
   if (await fake.box.isVisible()) {
+    // The box stays where it is, or its buttons would be hard to press.
+    const spots = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const box = await fake.box.boundingBox();
+      spots.add(`${box?.x}`);
+      await page.waitForTimeout(50);
+    }
+    expect([...spots]).toHaveLength(1);
     await fake.write('Fast.');
     const note = await fake.picture(1);
     expect(note.imageId).toBeUndefined();

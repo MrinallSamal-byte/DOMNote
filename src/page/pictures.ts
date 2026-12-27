@@ -1,7 +1,7 @@
 // The page's side of taking a picture: hides DOMNote's own parts, holds the page still, and
 // says where the noted part is, before and after the capture. The background does the rest.
 
-import type { MeasureReply } from '../core/messages';
+import { type MeasureReply, MOVED } from '../core/messages';
 import type { Note, Rect } from '../core/schema';
 import { viewportRect } from './dom';
 import { maskRects } from './mask';
@@ -33,6 +33,9 @@ export function createPictures(input: PicturesInput) {
   const waiting = new Map<string, Waiting>();
   let revealTimer: number | undefined;
   let stilled: Animation[] = [];
+  /** Set by what moves between the two measurements, even when it comes back to its place. */
+  let restless = false;
+  let watching = 0;
 
   /**
    * Makes our own parts see-through for a picture. Not `visibility`, which would take the
@@ -119,6 +122,26 @@ export function createPictures(input: PicturesInput) {
     };
   }
 
+  /** Looks on and on from the first measurement to the second. Not by frames: a capture holds those up. */
+  function watch(on: boolean, key: string, which: Which) {
+    clearInterval(watching);
+    if (!on) return;
+    restless = false;
+    const spot = () => {
+      const rect = shotRect(key, which);
+      return typeof rect === 'string' ? null : rect;
+    };
+    const first = spot();
+    // The second measurement may never come.
+    const end = performance.now() + 5000;
+    watching = window.setInterval(() => {
+      const now = spot();
+      const moved = !first || !now || Math.abs(now.x - first.x) + Math.abs(now.y - first.y) > 2;
+      if (moved) restless = true;
+      if (moved || performance.now() > end) clearInterval(watching);
+    }, 15);
+  }
+
   async function measure(key: string, which: Which, after: boolean): Promise<MeasureReply> {
     if (!after) {
       conceal(true);
@@ -126,7 +149,8 @@ export function createPictures(input: PicturesInput) {
       input.preview.hide();
       await painted();
     }
-    const rect = shotRect(key, which);
+    watch(!after, key, which);
+    const rect = after && restless ? MOVED : shotRect(key, which);
     // While two fingers have zoomed in, the picture shows only that part of the window.
     const zoom = window.visualViewport;
     const zoomed = zoom && zoom.scale > 1.01 ? zoom : null;

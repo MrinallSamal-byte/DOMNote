@@ -6,6 +6,7 @@ import {
   type DraftReply,
   type HelloReply,
   type MeasureReply,
+  MOVED,
   measureReplySchema,
   type OkReply,
   type OverlayMessage,
@@ -102,6 +103,7 @@ export function createHandlers(store: Store, platform: Platform) {
     return {
       ok: true,
       ...settings,
+      learned: (await store.listProjects()).some((p) => p.nextNumber > 1),
       ...(project ? { projectName: project.name } : {}),
       extraMasks: project?.extraMasks ?? [],
       devOrigins: project?.devOrigins ?? [],
@@ -130,7 +132,7 @@ export function createHandlers(store: Store, platform: Platform) {
       after = await measure('shot/after').catch(() => undefined);
     }
     if (!after) throw new Error('The page changed while the picture was taken.');
-    if (!after.ok) throw new Error(after.error);
+    if (!after.ok) throw new (after.error === MOVED ? Moved : Error)(after.error);
     // A field that moved during the capture could be uncovered, and an element that moved
     // would be outlined in the wrong place, so both drop the picture.
     if (
@@ -139,7 +141,7 @@ export function createHandlers(store: Store, platform: Platform) {
       before.viewport.width !== after.viewport.width ||
       before.viewport.height !== after.viewport.height
     ) {
-      throw new Moved('The page moved while the picture was taken.');
+      throw new Moved(MOVED);
     }
     const rect = around(before.rect, after.rect);
     const hide = [...before.hide, ...after.hide];
@@ -238,6 +240,12 @@ export function createHandlers(store: Store, platform: Platform) {
         await platform.local.set('settings', {
           ...readSettings(await platform.local.get('settings')),
           dock: message.dock,
+        });
+        return { ok: true };
+      case 'overlay/guide':
+        await platform.local.set('settings', {
+          ...readSettings(await platform.local.get('settings')),
+          guide: message.guide,
         });
         return { ok: true };
       case 'panel/open':
