@@ -114,7 +114,7 @@ fixtures/           html/, vite-react/, next-app/, hostile/
 tests/unit  tests/page  tests/ext
 ```
 
-`overlay.ts` and `page-probe.ts` are unlisted scripts that the background injects, not content scripts. A content script declared for runtime use would have added its match patterns to the manifest's hosts.
+`overlay.ts` and `page-probe.ts` are unlisted scripts that the background injects, not content scripts. A content script declared for runtime use would have added its match patterns to the manifest's hosts. They go in straight away, without waiting for the page or its frames to finish loading: on real sites an advert or a counter may never answer. For the same reason a tab still loading after a second and a half is started on anyway.
 
 ### Main flow
 
