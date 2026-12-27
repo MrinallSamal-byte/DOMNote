@@ -173,6 +173,8 @@ export function createOverlay() {
   let attachRun = 0;
   let attachTimer: number | undefined;
   let lastAttach = 0;
+  /** How long the last look for the notes kept the page busy, in milliseconds. */
+  let attachCost = 0;
   let typingTimer: number | undefined;
   let toastTimer: number | undefined;
   let frame = 0;
@@ -403,7 +405,9 @@ export function createOverlay() {
   /** At most twice a second while the page changes. */
   function scheduleAttach() {
     if (attachTimer !== undefined || !notes.length) return;
-    const wait = Math.max(0, lastAttach + 500 - performance.now());
+    // On a very long page a look takes a while, so there it comes less often: finding the notes
+    // again must never cost the page more than a small part of its time.
+    const wait = Math.max(0, lastAttach + Math.max(500, attachCost * 20) - performance.now());
     attachTimer = window.setTimeout(() => {
       attachTimer = undefined;
       void runAttach();
@@ -418,6 +422,7 @@ export function createOverlay() {
     lastAttach = performance.now();
     const attacher: Attacher = createAttacher(extraMasks);
     let slice = performance.now();
+    let cost = 0;
     for (const note of notes) {
       if (run !== attachRun) return;
       if (note.places.length === 0) continue;
@@ -428,11 +433,14 @@ export function createOverlay() {
         quietly({ type: 'note/patch', id: note.id, attach: result.state });
       }
       if (performance.now() - slice > 30) {
+        cost += performance.now() - slice;
         await new Promise((resolve) => setTimeout(resolve, 0));
         slice = performance.now();
       }
     }
-    if (run === attachRun) redraw();
+    if (run !== attachRun) return;
+    attachCost = cost + performance.now() - slice;
+    redraw();
   }
 
   function pins(): Pin[] {

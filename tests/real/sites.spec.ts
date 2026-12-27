@@ -38,6 +38,8 @@ type Report = {
   clickReachesPage: boolean;
   leftBehind: boolean;
   slowestHover: number;
+  /** Seconds from the start to the end of each part of the test. */
+  took: Record<string, number>;
 };
 
 const part = Number(process.env.PART ?? 1);
@@ -98,6 +100,11 @@ async function run(site: Site): Promise<Report> {
     clickReachesPage: false,
     leftBehind: false,
     slowestHover: 0,
+    took: {},
+  };
+  const from = Date.now();
+  const mark = (name: string) => {
+    report.took[name] = Math.round((Date.now() - from) / 1000);
   };
   const profile = newProfile();
   const ext = await Loaded.launch(profile);
@@ -121,7 +128,14 @@ async function run(site: Site): Promise<Report> {
       );
     });
     const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message.slice(0, 120)));
+    let phase = 'before';
+    const when = new Map<string, string>();
+    page.on('pageerror', (error) => {
+      const text = error.message.slice(0, 120);
+      errors.push(text);
+      const ours = /chrome-extension|overlay\.js|page-probe/.test(error.stack ?? '');
+      if (!when.has(text)) when.set(text, ours ? `${phase}, in DOMNote's own code` : phase);
+    });
 
     let answer: Awaited<ReturnType<Page['goto']>> = null;
     try {
@@ -132,11 +146,17 @@ async function run(site: Site): Promise<Report> {
       return report;
     }
     await settle(page);
-    const size = await page.evaluate(() => document.body?.querySelectorAll('*').length ?? 0);
+    // Read as a screen reader does, which looks into web components too.
+    const size = (
+      await page
+        .locator('body')
+        .ariaSnapshot()
+        .catch(() => '')
+    ).length;
     const title = await page.title();
     if (
       (answer && answer.status() >= 400) ||
-      size < 8 ||
+      size < 300 ||
       /just a moment|access denied|attention required|are you a robot|captcha/i.test(title)
     ) {
       report.state = 'turned away';
@@ -155,15 +175,27 @@ async function run(site: Site): Promise<Report> {
       await page.mouse.move(90 + ((i * 397) % 1100), 90 + ((i * 251) % 560));
       await page.waitForTimeout(80);
     }
+    // And scrolled as it will be, with a click on nothing but the page's edge.
+    for (const share of [0, 0.075, 0.15, 0]) {
+      await page.evaluate(
+        (y) => window.scrollTo(0, y),
+        share * (await page.evaluate(() => document.documentElement.scrollHeight)),
+      );
+      await page.waitForTimeout(900);
+    }
     const third = await layout(page);
     await page.waitForTimeout(800);
     const fourth = await layout(page);
     const errorsBefore = new Set(errors);
+    phase = 'as it starts';
+    mark('looked at alone');
     await ext.start(page, false);
     await page.waitForTimeout(500);
     report.shifted = moved(third, fourth, await layout(page));
 
     // ---- Is what is highlighted what is picked? ----
+    phase = 'while picking';
+    mark('started');
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     const wanted: { remark: string; text: string }[] = [];
     for (let i = 0; i < POINTS; i++) {
@@ -175,14 +207,14 @@ async function run(site: Site): Promise<Report> {
       const x = 90 + ((i * 397) % 1100);
       const y = 90 + ((i * 251) % 560);
       await hold(page, true);
-      const from = Date.now();
+      const moved = Date.now();
       await page.mouse.move(x, y);
       const there = await outline(page)
         .first()
         .waitFor({ state: 'attached', timeout: 4000 })
         .then(() => true)
         .catch(() => false);
-      report.slowestHover = Math.max(report.slowestHover, Date.now() - from);
+      report.slowestHover = Math.max(report.slowestHover, Date.now() - moved);
       if (!there) {
         const under = await page.evaluate(
           ([px, py]) => {
@@ -218,7 +250,11 @@ async function run(site: Site): Promise<Report> {
       const { tag, at } = (await page.evaluate(
         () => (window as unknown as { shown: unknown }).shown,
       )) as Shown;
-      if (
+      const name = (await box(page).locator('header strong').textContent()) ?? '';
+      // A frame that came up meanwhile has an outline of its own kind.
+      const frame = !at && (await box(page).getByText('belongs to another site').count()) > 0;
+      if (frame) report.frames++;
+      else if (
         !at ||
         x < at.x - 2 ||
         x > at.x + at.width + 2 ||
@@ -227,8 +263,15 @@ async function run(site: Site): Promise<Report> {
       ) {
         report.wrongPicks.push(`${i}: the highlight was not under the mouse`);
       }
-      const name = (await box(page).locator('header strong').textContent()) ?? '';
-      if (!tag.startsWith(name)) {
+      // The same part has the same outline before and after. Its name can differ, when a frame
+      // was given a title meanwhile.
+      const kept = await page.locator('domnote-overlay .outline.selected').first().boundingBox();
+      const same =
+        !!at &&
+        !!kept &&
+        Math.abs(kept.x - at.x) + Math.abs(kept.y - at.y) < 3 &&
+        Math.abs(kept.width - at.width) + Math.abs(kept.height - at.height) < 3;
+      if (!frame && !same && !tag.startsWith(name)) {
         // The kinds alone: no words of the site go into a public log.
         const kind = await box(page)
           .locator('header .kindword')
@@ -295,6 +338,8 @@ async function run(site: Site): Promise<Report> {
     }
 
     // ---- Does the page still get its own clicks? ----
+    phase = 'with its own clicks';
+    mark('noted');
     await page.evaluate(() => {
       const button = document.createElement('button');
       button.id = 'domnote-test-button';
@@ -310,7 +355,9 @@ async function run(site: Site): Promise<Report> {
       button?.remove();
       return pressed;
     });
-    report.newErrors = [...new Set(errors.filter((e) => !errorsBefore.has(e)))];
+    report.newErrors = [...new Set(errors.filter((e) => !errorsBefore.has(e)))].map(
+      (e) => `${e} (${when.get(e)})`,
+    );
 
     // ---- Taken off the page ----
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -322,6 +369,7 @@ async function run(site: Site): Promise<Report> {
     report.leftBehind = (await page.locator('domnote-overlay').count()) > 0;
 
     // ---- Are the notes found again after a reload? ----
+    mark('taken off');
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
     await settle(page);
     await ext.start(page, false);
@@ -341,6 +389,7 @@ async function run(site: Site): Promise<Report> {
     }
 
     // ---- One brief with all of them ----
+    mark('found again');
     await ext.panel.bringToFront();
     if (notes.length) {
       await ext.panel.getByRole('button', { name: /^Copy \d+ notes? for AI$/ }).click();
@@ -362,6 +411,7 @@ async function run(site: Site): Promise<Report> {
         (brief.match(/^### N\d+ · /gm) ?? []).length === notes.length;
     }
   } catch (error) {
+    mark('stopped');
     report.state = 'failed';
     report.why = String(error).split('\n')[0]?.slice(0, 200) ?? 'unknown';
   } finally {

@@ -26,9 +26,16 @@ for (const version of ['0.2.0', '0.3.0']) {
         const page = await ext.open(`${HTML}/${pages[(made / 20) % 3]}.html`, false);
         const parts = page.locator(':is(h1, h2, p, button, label, a):visible');
         const count = await parts.count();
-        for (let i = 0; i < 20; i++) {
+        const until = made + 20;
+        for (let i = 0; made < until; i++) {
           await parts.nth(i % count).click({ ...KEYS, force: true, position: { x: 4, y: 4 } });
           const box = page.getByRole('dialog', { name: 'New note' });
+          const opened = await box.waitFor({ timeout: 2000 }).then(
+            () => true,
+            () => false,
+          );
+          // The earlier version could miss a part. Another one will do here.
+          if (!opened) continue;
           await box.getByRole('textbox', { name: 'Your note' }).fill(`Old note ${++made}`);
           await box.getByRole('button', { name: 'Save note' }).click();
           await expect(box).toBeHidden();
@@ -47,7 +54,10 @@ for (const version of ['0.2.0', '0.3.0']) {
       expect(ext.welcome()).toBeUndefined();
       await expect(ext.panel.locator('main .note')).toHaveCount(COUNT);
       const page = await ext.open(`${HTML}/index.html`, false);
-      await expect(page.getByRole('button', { name: 'Note N1, Open' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^(Note|\d+ notes)/ }).first()).toBeVisible();
+      const here = async () =>
+        (await ext.notes()).filter((n) => n.page.routeKey === '/index.html').map((n) => n.attach);
+      await expect.poll(async () => new Set(await here())).toEqual(new Set(['attached']));
       // The guide is for people who are new.
       await expect(page.getByRole('region', { name: 'How DOMNote works' })).toBeHidden();
       await page.locator('h1').click(KEYS);
