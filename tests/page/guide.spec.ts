@@ -42,6 +42,11 @@ test('each hint gives way to the next as the step is done, and it ends in the pa
   await fake.write('Bigger.');
 
   await expect(guide(page)).toContainText('copy it all for your AI');
+  // The mark stands in the sentence, not on a line of its own.
+  const mark = await guide(page).locator('.logo').boundingBox();
+  const words = await guide(page).locator('p').boundingBox();
+  expect((words?.height ?? 0) / 20).toBeLessThanOrEqual(3.2);
+  expect(mark?.x ?? 0).toBeGreaterThan((words?.x ?? 0) + 20);
   // Still there on the next page, until it has been seen.
   await expect.poll(() => saved(fake)).toMatchObject({ guide: 'last' });
   await page.goto(`${HTML}/cart.html`);

@@ -213,6 +213,7 @@
   line-height: 20px;
 }
 .guide .logo {
+  display: inline-block;
   margin: 0 1px -4px;
 }
 .guide b {

@@ -113,11 +113,19 @@ async function run(site: Site): Promise<Report> {
     await page.setViewportSize({ width: 1280, height: 800 });
     // What shows at the very moment of the press, read before anything else hears of it.
     await page.addInitScript(() => {
-      const w = window as unknown as { shown?: unknown };
+      // A press can land in a frame of the same site, where the highlight is still drawn by
+      // the page around it.
+      let outer: Window = window;
+      try {
+        if (window.top?.document) outer = window.top;
+      } catch {
+        // A frame of another site.
+      }
+      const w = outer as unknown as { shown?: unknown };
       window.addEventListener(
         'pointerdown',
         () => {
-          const root = document.querySelector('domnote-overlay')?.shadowRoot;
+          const root = outer.document.querySelector('domnote-overlay')?.shadowRoot;
           const r = root?.querySelector('.outline.hover')?.getBoundingClientRect();
           w.shown = {
             tag: root?.querySelector('.tag')?.textContent ?? '',
@@ -346,7 +354,7 @@ async function run(site: Site): Promise<Report> {
       button.style.cssText =
         'position:fixed;left:300px;top:300px;width:90px;height:40px;z-index:2147483647';
       button.addEventListener('click', () => button.setAttribute('data-pressed', '1'));
-      document.documentElement.append(button);
+      document.body.append(button);
     });
     await page.mouse.click(330, 320);
     report.clickReachesPage = await page.evaluate(() => {
