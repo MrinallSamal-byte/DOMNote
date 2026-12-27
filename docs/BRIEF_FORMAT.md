@@ -7,7 +7,7 @@ The brief is DOMNote's product. Everything else exists to make it accurate. It i
 | Output | Content | When |
 |---|---|---|
 | **Copy for AI** | `brief.md` as clipboard text | Any chat or terminal agent |
-| **Save package** | `domnote-<project>-<briefId>.zip` holding `brief.md`, `notes.json` and `screenshots/N3.webp` | The agent can open files or images |
+| **Send pictures too** | `domnote-<project>-<briefId>.zip` holding `brief.md`, `notes.json` and `screenshots/N3.webp` | The agent can open files or images |
 
 The text is the same in both, except that the clipboard version says "Screenshot: available on request" where the package names the file.
 

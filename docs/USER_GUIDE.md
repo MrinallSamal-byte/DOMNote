@@ -9,10 +9,10 @@
 
 You need Chrome 141 or newer. Edge and Brave built on it can load it the same way, but it has not been tried in them.
 
-1. Unzip `domnote-extension-0.3.0.zip` into a folder that will stay where it is, such as `Documents/domnote`.
+1. Unzip `domnote-extension-0.4.0.zip` into a folder that will stay where it is, such as `Documents/domnote`.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
 3. Press **Load unpacked** and choose that folder. It is the one with `manifest.json` in it.
-4. Press the puzzle piece in Chrome's toolbar and pin DOMNote, so that its icon is always there.
+4. Press the puzzle piece in Chrome's toolbar and pin DOMNote, so that its icon is always there. A sample page has opened by itself: try it there, or go to your own site.
 
 To build it yourself you need Node 22.12 or newer: `npm install`, then `npm run build`. The folder to load is `.output/chrome-mv3`.
 
@@ -29,27 +29,31 @@ Do not press **Remove**: that deletes the notes. Do not load the new version fro
 
 ## Make notes
 
+The first time, a short guide on the page shows each step as you do it. **Skip the guide** ends it, and **Settings → Show the guide again** brings it back.
+
 1. Open your site and click the DOMNote icon, or press `Alt+N`. The side panel opens and a small bar shows on the page. The page works as usual.
-2. Hold `Alt+Shift` (`Option+Shift` on a Mac). The bar turns blue and the part under the mouse is outlined. Click the one you want changed and let go of the keys.
-3. Look at the small picture in the note box. If it is not what you meant, pick a bigger or smaller box in the row under the name, such as **Section › Card › Button**.
-4. Write what should happen and press **Save note**, or `Ctrl`/`Cmd` with `Enter`. **Undo** takes it back.
+2. Hold `Alt+Shift` (`Option+Shift` on a Mac). The part under the mouse is outlined. Click the one you want changed and let go of the keys.
+3. The note box names what you picked. If it is not what you meant, press the name and choose a bigger or smaller box, such as **Card**.
+4. Write what should happen and press **Save**, or `Ctrl`/`Cmd` with `Enter`. **Undo** takes it back.
 5. Go on, on as many pages and days as you like.
 
 On a site that is not on your own computer, the side panel asks once to **Allow this site**, so that the keys work on every page of it.
 
 | To | Do |
 |---|---|
-| Put several things in one note | **Add another part**, click them, **Done adding** |
+| Say that something is broken, or only ask | the three dots in the note box: **Fix** or **Ask** |
+| Note all buttons of one sort at once | tick **All 3 like this** |
+| Put several things in one note | the three dots, **Add another part**, click them, **Done** |
 | Note an area | hold the keys and drag |
 | Note some words | select them, then hold the keys and click them |
 | Rewrite words | hold the keys, double-click them, type, press `Enter` |
-| Note the whole page or site | the page button in the bar |
+| Note the whole page or site | the three dots in the bar, **Note the whole page** |
 | Note an open menu or tooltip | hold the keys while it is open; `F` also freezes the page until **Unfreeze** |
-| Pick without holding keys | the target button in the bar (**Keep picking**), or turn it on in **Settings** |
+| Pick without holding keys | the three dots in the bar, or turn it on in **Settings** |
 | Pick without a mouse | hold the keys, move the highlight with the arrow keys, press `Enter` |
-| Move the bar or the note box | drag the bar by its icon, the note box by its title |
+| Move the bar or the note box | drag the bar by its icon, the note box by its top line |
 
-Choose **Fix** for something broken (recent errors on your development site go along) and **Ask** for a question that must not change code.
+**Fix** takes recent errors on your development site along. **Ask** is for a question that must not change code.
 
 ### Try a change before you write it
 
@@ -57,25 +61,26 @@ With one part picked, press **Try changes**. Change its words, text size, colour
 
 ### Change or delete a note
 
-Open it in the side panel and type. A deleted note comes back with **Undo**, or for a week from **Settings → Deleted notes**. After that it is erased, and only its number stays taken.
+Open it in the side panel and type. Delete is behind the three dots. A deleted note comes back with **Undo**, or for a week from **Settings → Deleted notes**. After that it is erased, and only its number stays taken.
 
 ## Hand the notes to your AI
 
-1. In the side panel, press **Make brief**. Untick what should wait.
-2. **Copy for AI** puts the brief on the clipboard. Paste it into an agent that has your site's code, such as Claude Code, Cursor or Codex.
-3. If the pictures matter, press **Save package** instead. It makes a zip with the brief and the pictures. Look at each picture first and untick any you do not want to send.
+1. In the side panel, press **Copy 12 notes for AI**.
+2. Paste into an agent that has your site's code, such as Claude Code, Cursor or Codex.
 
-To send one note at once, open it and press **Send only this**.
+The three dots beside the button have two other ways. **Choose notes** lets some wait and shows the text first. **Send pictures too** makes a zip with the text and the pictures. Look at each picture first and untick any you do not want to send. After copying, the same is under the three dots on **Results**.
+
+To send one note at once, open it and choose **Copy only this for AI** behind the three dots.
 
 On a React or Next.js **development** site (`localhost`, or an address you mark in **Settings**), a note carries the real file and line. Anywhere else it carries search clues such as the visible text and the component names.
 
 ## Check the work
 
-1. When the agent is done, copy its whole reply and paste it under **Check**. Anything it left out shows as **Missed**.
-2. Press **Review** and look at each change on the page: **Accept** it, or say what is **Still wrong**.
-3. **Make follow-up brief** sends only what is left.
+1. When the agent is done, copy its whole reply and paste it under **Results**. Anything it left out shows as **Missed**.
+2. Press **Review** and look at each change on the page: **Accept** it, or write what is still wrong and send it back.
+3. **Copy for AI again** sends only what is left.
 
-If the agent forgot its answer block, press **Mark by hand**.
+If the agent forgot its answer block, choose **Mark by hand** behind the three dots.
 
 ## When something does not work
 
@@ -85,12 +90,13 @@ If the agent forgot its answer block, press **Mark by hand**.
 | `Alt+Shift` changes your keyboard language | Choose other keys in **Settings → Picking**. |
 | `Alt+N` does nothing | Another program or extension uses it. Change it at `chrome://extensions/shortcuts`. |
 | A note has no picture | It says why. Open it and press **Show on page** to take one. |
+| "Storage is full" | Your text is still in the box. Free some space on the disk, or delete old projects in **Settings**, then press **Save** again. |
 | A pin with a warning sign | The page has changed and DOMNote is not sure of the place. Press the pin and say whether it is right, or pick again. |
 | "Reload this page" | DOMNote was updated while the page was open. |
 
 ## What leaves your computer
 
-Nothing, until you copy a brief, save a package or make a backup. The whole answer is in [PRIVACY.md](../PRIVACY.md).
+Nothing, until you copy your notes, save them with pictures or make a backup. The whole answer is in [PRIVACY.md](../PRIVACY.md).
 
 Password, payment and one-time-code fields are covered in pictures, and text that looks like a key, a card number or an e-mail address is hidden in the notes. This lowers the risk and cannot remove it, so look at the pictures before you send them. Your own remarks are kept word for word.
 

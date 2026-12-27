@@ -11,7 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   outputDir: 'test-results/real',
-  use: { trace: 'off', screenshot: 'off', video: 'off' },
+  use: { actionTimeout: 20_000, trace: 'off', screenshot: 'off', video: 'off' },
   webServer: {
     command: 'npm run fixture:html',
     url: 'http://127.0.0.1:4100/',

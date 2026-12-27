@@ -1,5 +1,29 @@
 # Changes
 
+## 0.4.0 (27 December 2026)
+
+### Calm and minimal
+
+- One look for everything: ink, paper and one blue. The coloured kinds, badges, frames, boxes and pictures that only decorated are gone.
+- **One press hands over.** "Copy 12 notes for AI" copies, marks them as sent and goes on to where the reply is pasted. The screen in between is only there when you want to choose.
+- The bar on the page is a mark, a number and one menu. The note box is a name, your words and Save.
+- What is needed now and then sits behind three dots: the kind of note, adding a part, screen size, noting the whole page, picking without keys, marking by hand, delete.
+- Left out: the size beside the highlight, the blue line around the window, the buttons for Part, Words and Area (their keys still work), the picture in the note box (it now speaks up only when there is none), the filter by status, previous and next note.
+
+### For new users
+
+- A short guide on top of the page shows each step as you do it. It can be skipped, and shown again from Settings. Whoever has notes already does not get it.
+- Installing opens a sample page to try it on.
+
+### Sturdier
+
+- On something that never stops sliding, the highlight keeps up in every frame, so what is shown is what is picked.
+- A part that jumps away and back while its picture is taken no longer gets a wrong picture.
+- The note box no longer runs after a part that keeps moving.
+- With storage full, a note that cannot be saved says so in plain words and keeps your text.
+- A project file that lacks some of its pictures says how many.
+- The pictures of a brief that was only copied can still be sent.
+
 ## 0.3.0 (27 December 2026)
 
 ### Picks the right part

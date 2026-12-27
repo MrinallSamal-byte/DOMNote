@@ -18,7 +18,8 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
-  use: { trace: 'retain-on-failure' },
+  // So that a step that cannot be done says which one it was.
+  use: { trace: 'retain-on-failure', actionTimeout: 20_000 },
   projects: [
     {
       name: 'page',

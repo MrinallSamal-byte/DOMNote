@@ -1,6 +1,6 @@
 # Privacy
 
-Last changed: 27 December 2026, for version 0.3.0.
+Last changed: 27 December 2026, for version 0.4.0.
 
 **DOMNote sends nothing to its maker or to anyone else.** It has no server, no account, no analytics and no advertising. What you note stays in your browser until you copy it or save it yourself.
 
@@ -24,7 +24,7 @@ It never reads what is typed into fields, cookies, the page's own storage or you
 Only what you send out yourself:
 
 - **Copy for AI** puts the text of the notes on your clipboard.
-- **Save package** and **Back up this project** save a file to your downloads, with the pictures.
+- **Send pictures too** and **Back up this project** save a file to your downloads, with the pictures.
 
 Where you paste or send that is your choice, and the rules of that service then apply.
 

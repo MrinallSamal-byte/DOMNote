@@ -96,6 +96,8 @@ test('reply, follow-up, review, backup and restore', async () => {
   // And it is all still there after a restart, pictures included.
   ext = await Loaded.launch(profile);
   expect(await ext.notes()).toEqual(before);
+  // Accepted, so it has stepped aside.
+  await ext.panel.getByText('Accepted · 2').click();
   await ext.panel.getByRole('button', { name: /N1 Note one/ }).click();
   await expect(ext.panel.getByRole('img', { name: 'Picture taken for N1' })).toBeVisible();
   await ext.context.close();

@@ -83,6 +83,6 @@ Nothing else: no personal details, health, payment or sign-in data, messages, lo
 
 1. Register as a developer, accept the agreement and pay the fee.
 2. Read the three statements on data use and tick them if they are true: data is not sold, not used for anything but the single purpose, and not used for credit decisions. The code does none of these.
-3. Upload `domnote-extension-0.3.0.zip` and send it for review.
+3. Upload `domnote-extension-0.4.0.zip` and send it for review.
 
 A copy from the store has another identity than one loaded by hand, so it starts without notes. **Settings → Back up this project** in the old one and **Import a project file** in the new one bring them over.

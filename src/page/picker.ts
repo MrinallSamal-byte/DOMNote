@@ -11,6 +11,8 @@ export type PickerHandlers = {
   mode: () => PickMode;
   frozen: () => boolean;
   hover: (element: Element | null) => void;
+  /** What is outlined on the screen at this moment. */
+  shown: () => Element | null;
   pick: (element: Element, add: boolean) => void;
   doublePick: (element: Element) => void;
   text: (range: Range) => void;
@@ -223,7 +225,9 @@ export function startPicker(handlers: PickerHandlers): Picker {
       if (event.type === 'pointerdown' && mouse.button === 0) {
         drag = at(mouse, view);
         dragging = false;
-        pressed = target;
+        // The page may have shifted since it was last painted. What a person sees outlined is
+        // what they press.
+        pressed = handlers.shown() ?? target;
       }
       if (event.type === 'pointerup' && drag) {
         const start = drag;

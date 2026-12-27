@@ -16,6 +16,8 @@ type Report = {
   state: 'tested' | 'turned away' | 'failed';
   why?: string;
   picks: number;
+  /** Frames of another site, which can only be noted as a whole. */
+  frames: number;
   wrongPicks: string[];
   saved: number;
   pictures: number;
@@ -24,10 +26,14 @@ type Report = {
   foundAgain: number;
   unsure: number;
   lost: number;
+  /** What the lost ones were, by their kind of element. */
+  lostWhat: string[];
   wrongPlace: number;
   checkedPlace: number;
   briefWhole: boolean;
   shifted: number;
+  /** The same count over the same time before DOMNote came, for pages that move by themselves. */
+  shiftedAlone: number;
   newErrors: string[];
   clickReachesPage: boolean;
   leftBehind: boolean;
@@ -73,6 +79,7 @@ async function run(site: Site): Promise<Report> {
     kind: site.kind,
     state: 'tested',
     picks: 0,
+    frames: 0,
     wrongPicks: [],
     saved: 0,
     pictures: 0,
@@ -81,10 +88,12 @@ async function run(site: Site): Promise<Report> {
     foundAgain: 0,
     unsure: 0,
     lost: 0,
+    lostWhat: [],
     wrongPlace: 0,
     checkedPlace: 0,
     briefWhole: false,
     shifted: 0,
+    shiftedAlone: 0,
     newErrors: [],
     clickReachesPage: false,
     leftBehind: false,
@@ -123,11 +132,11 @@ async function run(site: Site): Promise<Report> {
       return report;
     }
     await settle(page);
-    const size = await page.evaluate(() => (document.body?.textContent ?? '').length);
+    const size = await page.evaluate(() => document.body?.querySelectorAll('*').length ?? 0);
     const title = await page.title();
     if (
       (answer && answer.status() >= 400) ||
-      size < 200 ||
+      size < 8 ||
       /just a moment|access denied|attention required|are you a robot|captcha/i.test(title)
     ) {
       report.state = 'turned away';
@@ -139,10 +148,20 @@ async function run(site: Site): Promise<Report> {
     const first = await layout(page);
     await page.waitForTimeout(800);
     const second = await layout(page);
+    await page.waitForTimeout(1500);
+    report.shiftedAlone = moved(first, second, await layout(page));
+    // The mouse moves over it as it will later, to see what the page itself makes of that.
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.move(90 + ((i * 397) % 1100), 90 + ((i * 251) % 560));
+      await page.waitForTimeout(80);
+    }
+    const third = await layout(page);
+    await page.waitForTimeout(800);
+    const fourth = await layout(page);
     const errorsBefore = new Set(errors);
     await ext.start(page, false);
     await page.waitForTimeout(500);
-    report.shifted = moved(first, second, await layout(page));
+    report.shifted = moved(third, fourth, await layout(page));
 
     // ---- Is what is highlighted what is picked? ----
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -165,7 +184,20 @@ async function run(site: Site): Promise<Report> {
         .catch(() => false);
       report.slowestHover = Math.max(report.slowestHover, Date.now() - from);
       if (!there) {
-        report.wrongPicks.push(`${i}: nothing is highlighted`);
+        const under = await page.evaluate(
+          ([px, py]) => {
+            const root = document.querySelector('domnote-overlay')?.shadowRoot;
+            if (root?.elementFromPoint(px, py)?.closest('.cover')) return 'cover';
+            return document
+              .elementsFromPoint(px, py)
+              .slice(0, 5)
+              .map((el) => el.localName)
+              .join(' ');
+          },
+          [x, y] as const,
+        );
+        if (under === 'cover') report.frames++;
+        else report.wrongPicks.push(`${i}: nothing is highlighted (${under})`);
         await hold(page, false);
         continue;
       }
@@ -196,7 +228,15 @@ async function run(site: Site): Promise<Report> {
         report.wrongPicks.push(`${i}: the highlight was not under the mouse`);
       }
       const name = (await box(page).locator('header strong').textContent()) ?? '';
-      if (!tag.startsWith(name)) report.wrongPicks.push(`${i}: another part was picked`);
+      if (!tag.startsWith(name)) {
+        // The kinds alone: no words of the site go into a public log.
+        const kind = await box(page)
+          .locator('header .kindword')
+          .textContent({ timeout: 500 })
+          .catch(() => '');
+        const shape = `${tag.length} letters shown, ${name.length} picked, a ${kind}`;
+        report.wrongPicks.push(`${i}: another part was picked (${shape})`);
+      }
 
       // Every third becomes a note, typed key by key as a person does.
       if (i % 3 !== 0) {
@@ -288,8 +328,10 @@ async function run(site: Site): Promise<Report> {
     await page.waitForTimeout(4500);
     const notes = await ext.notes();
     for (const note of notes) {
-      if (note.attach === 'lost') report.lost++;
-      else if (note.attach === 'maybe') report.unsure++;
+      if (note.attach === 'lost') {
+        report.lost++;
+        report.lostWhat.push(note.places[0]?.selector ?? note.target);
+      } else if (note.attach === 'maybe') report.unsure++;
       else if (note.attach === 'attached') {
         report.foundAgain++;
         const right = await samePlace(page, note);

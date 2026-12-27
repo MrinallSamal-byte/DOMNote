@@ -274,6 +274,7 @@ export function createOverlay() {
       },
       frozen: () => view.value.frozen,
       hover: onHover,
+      shown: () => (hover?.isConnected && !steered ? hover : null),
       pick: onPick,
       doublePick: onDoublePick,
       text: onText,
